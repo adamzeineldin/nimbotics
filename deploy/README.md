@@ -23,8 +23,10 @@ restarts.
 The codespace's free hours cover about 30 hours a month. Running it past that costs about $0.36 an hour (~$260 a
 month always on). A small server runs the same image all the time for a fraction of that (D103). It needs:
 
-- an **x86_64 (amd64)** machine (URSim has no ARM build) with **4+ vCPU and 16 GB RAM**, which keeps the codespace's
-  speed (the site idles at ~1.5 GB, but runs render video), and 40+ GB of disk. A Hetzner CX43 (8 vCPU, 16 GB) fits.
+- an **x86_64 (amd64)** machine (URSim has no ARM build) with at least **2 vCPU, 4 GB RAM and 40 GB of disk**. The
+  site idles at ~1.5 GB; `vps.sh setup` adds 4 GB of swap for the build and render peaks, and `vps.sh build` clears
+  the ~10 GB build cache afterwards. The current host is a Hetzner CX23 (2 vCPU, 4 GB, $7.09 a month with IPv4): runs
+  and video renders take longer than on the codespace's 4 cores. Hetzner can resize it to a larger type later.
 - **Ubuntu 24.04**, with your ssh key added for `root` when you create it.
 
 The site keeps its address: the same Cloudflare Tunnel token carries nimbotics.net to whichever machine runs it. The
