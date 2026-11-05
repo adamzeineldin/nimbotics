@@ -8,6 +8,8 @@ dependencies = [
   "numpy>=2.0",
   "scipy>=1.13",
   "fastapi>=0.115",
+  # CORSMiddleware(allow_private_network=...) for the local engine (DECISIONS.md D104).
+  "starlette>=1.10",
   "uvicorn[standard]>=0.30",
   "pydantic>=2.7",
   "sqlalchemy>=2.0",
@@ -20,6 +22,10 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "boto3>=1.35",
 ]
+
+[project.scripts]
+# The local simulation engine for the hosted site (DECISIONS.md D104).
+nimbotics-engine = "app.engine_cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27", "moto[s3]>=5.0"]

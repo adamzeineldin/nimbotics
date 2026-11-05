@@ -61,10 +61,12 @@ PUBLIC_URL = (os.environ.get("NIMBOTICS_PUBLIC_URL") or "").rstrip("/") or None
 # (local dev: http://localhost:3000). Unset = the API's own public origin (the cloud image serves both).
 APP_URL = (os.environ.get("NIMBOTICS_APP_URL") or "").rstrip("/") or None
 
-# Local-only app: allow any localhost / 127.0.0.1 port (Next dev may move off :3000).
-CORS_ORIGIN_REGEX = os.environ.get(
-    "NIMBOTICS_CORS_ORIGIN_REGEX", r"http://(localhost|127\.0\.0\.1)(:\d+)?"
-)
+# full | library | engine (app/modes.py, DECISIONS.md D104). Validated when the app is created.
+MODE = os.environ.get("NIMBOTICS_MODE") or "full"
+# The hosted site; an engine lets pages from this origin call it.
+SITE_ORIGIN = (os.environ.get("NIMBOTICS_SITE_ORIGIN") or "https://nimbotics.net").rstrip("/")
+# Unset = any localhost / 127.0.0.1 port (Next dev may move off :3000), plus SITE_ORIGIN in engine mode.
+CORS_ORIGIN_REGEX = os.environ.get("NIMBOTICS_CORS_ORIGIN_REGEX") or None
 
 # Execution / verification constants (see DECISIONS.md).
 MAX_JOINT_SPEED_RAD_S = 1.0

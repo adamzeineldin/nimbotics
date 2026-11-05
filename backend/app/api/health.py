@@ -4,17 +4,22 @@ import platform
 
 import mujoco
 import numpy as np
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.config import MENAGERIE_COMMIT, META_MODEL_ID, MODEL_API_KEY
+from app.modes import simulates
 
 router = APIRouter(prefix="/api", tags=["health"])
 
 
 @router.get("/health")
-def health() -> dict:
+def health(request: Request) -> dict:
+    mode = request.app.state.mode
     return {
         "status": "ok",
+        # Lets the hosted site find a running engine on this computer (DECISIONS.md D104).
+        "mode": mode,
+        "capabilities": {"simulate": simulates(mode)},
         "versions": {
             "python": platform.python_version(),
             "mujoco": mujoco.__version__,

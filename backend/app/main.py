@@ -16,7 +16,8 @@ from app.api import (
 )
 from app.artifact_files import ArtifactFiles
 from app.canonical_host import WwwRedirect
-from app.config import ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, PUBLIC_URL, WEB_DIR
+from app.config import ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, MODE, PUBLIC_URL, SITE_ORIGIN, WEB_DIR
+from app.modes import Mode, cors_origin_regex, parse_mode, simulates
 from app.services import storage
 from app.services.fleet import ensure_passports, fleet_ids
 from app.services.model_store import ensure_catalog_models
@@ -32,32 +33,44 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    log = logging.getLogger(__name__)
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     app.state.registry = Registry(DATABASE)
-    app.state.worker = SimulationWorker()
+    # The hosted Library never simulates: no worker, and passports come from the stored registry (D104).
+    app.state.worker = SimulationWorker() if simulates(app.state.mode) else None
     missing = load_uploaded(app.state.registry.uploaded_robots())
     if missing:
-        logging.getLogger(__name__).warning("Uploaded robots with missing files skipped: %s", missing)
-    catalog = [rid for rid in fleet_ids(app.state.registry) if ROBOTS[rid].source == "menagerie"]
-    unfetched = ensure_catalog_models(catalog)
-    if unfetched:
-        logging.getLogger(__name__).warning("Catalog arms whose model files are missing: %s", unfetched)
+        log.warning("Uploaded robots with missing files skipped: %s", missing)
     skipped = load_designed(app.state.registry.designed_tasks())
     if skipped:
-        logging.getLogger(__name__).warning("Designed task types that failed the layout checks: %s", skipped)
-    await app.state.worker.call(ensure_passports, app.state.worker, app.state.registry)
+        log.warning("Designed task types that failed the layout checks: %s", skipped)
+    if app.state.worker is not None:
+        catalog = [rid for rid in fleet_ids(app.state.registry) if ROBOTS[rid].source == "menagerie"]
+        unfetched = ensure_catalog_models(catalog)
+        if unfetched:
+            log.warning("Catalog arms whose model files are missing: %s", unfetched)
+        await app.state.worker.call(ensure_passports, app.state.worker, app.state.registry)
+    log.info("Nimbotics running in %s mode", app.state.mode)
     yield
-    app.state.worker.shutdown()
+    if app.state.worker is not None:
+        app.state.worker.shutdown()
     storage.wait_for_pushes()
 
 
-def create_app(web_dir: Path | None = WEB_DIR, public_url: str | None = PUBLIC_URL) -> FastAPI:
+def create_app(
+    web_dir: Path | None = WEB_DIR, public_url: str | None = PUBLIC_URL, mode: str | None = MODE,
+    site_origin: str = SITE_ORIGIN,
+) -> FastAPI:
+    server_mode: Mode = parse_mode(mode)
     app = FastAPI(title="Nimbotics", version="0.1.0", lifespan=lifespan)
+    app.state.mode = server_mode
     if public_url:
         app.add_middleware(WwwRedirect, public_url=public_url)
     app.add_middleware(
-        CORSMiddleware, allow_origin_regex=CORS_ORIGIN_REGEX, allow_methods=["*"], allow_headers=["*"],
-        allow_credentials=True,
+        CORSMiddleware, allow_origin_regex=cors_origin_regex(server_mode, CORS_ORIGIN_REGEX, site_origin),
+        allow_methods=["*"], allow_headers=["*"], allow_credentials=True,
+        # Chrome asks before a public page may call http://localhost; only an engine says yes.
+        allow_private_network=server_mode == "engine",
     )
     app.include_router(health.router)
     app.include_router(auth.router)

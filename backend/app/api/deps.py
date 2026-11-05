@@ -10,6 +10,7 @@ from app.config import MAX_PENDING_JOBS, SESSION_SECRET
 from app.models.run import RunRecord
 from app.models.skill import ExperienceCapsule
 from app.models.user import User
+from app.modes import ENGINE_OFFLINE
 from app.services.auth import providers
 from app.services.auth.sessions import verify
 from app.services.fleet import fleet_ids, robot_visible
@@ -26,7 +27,11 @@ def get_registry(request: Request) -> Registry:
 
 
 def get_worker(request: Request) -> SimulationWorker:
-    return request.app.state.worker
+    """The simulation worker; the hosted Library has none and points to the local engine (D104)."""
+    worker = request.app.state.worker
+    if worker is None:
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, ENGINE_OFFLINE)
+    return worker
 
 
 def check_capacity(worker: SimulationWorker) -> None:

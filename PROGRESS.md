@@ -636,3 +636,18 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ not started
 - ⬜ API calls take ~1.1–1.4 s: the server is in Germany and Neon is in US East, so every query crosses the Atlantic.
   A Neon project in Frankfurt (copied with `scripts/copy_to_cloud.py`) would fix it.
 - ⬜ Delete the stopped codespace (its disk still bills) and the old R2 token `nimbotics-site`.
+
+## Library / engine split, slice 1: server modes and `nimbotics-engine` ✅ (2026-11-04, branch only, not deployed)
+Plan in DECISIONS.md D104. Nothing ships before the hackathon ends on 2026-11-10; the live site stays in `full` mode.
+- ✅ `NIMBOTICS_MODE` = `full` (default, unchanged) | `library` | `engine` (`app/modes.py`); unknown values fail at start.
+- ✅ `library` mode starts no simulation worker and computes no passports; every endpoint that queues a run answers
+  501 with a pointer to the engine. Robots, skills and runs are still served from the registry.
+- ✅ `nimbotics-engine` (`app/engine_cli.py`): binds 127.0.0.1 only (default :7860), keeps its SQLite and files under
+  `~/.nimbotics` (or `--home`), and blanks the hosted database, bucket and sign-in settings even if `.env` has them.
+  CORS allows localhost plus `NIMBOTICS_SITE_ORIGIN` (default https://nimbotics.net) and answers Chrome's
+  private-network preflight (Starlette's `allow_private_network`, engine mode only).
+- ✅ `/api/health` reports `mode` and `capabilities.simulate`, so the site can find a running engine.
+- ✅ Checked live: engine started from a fresh folder, answered the site's preflight with allow-origin and
+  allow-private-network, listened on 127.0.0.1 only, and ran a Panda motion check to completion.
+- ✅ `make test`: 447 passed, 1 skipped (11 new in `tests/test_modes.py`). `make smoke`: all robots PASS.
+- ⬜ Next: slice 2 (the website sends runs to the engine and shows a download page when none is running).
