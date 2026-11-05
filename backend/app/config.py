@@ -69,6 +69,8 @@ SITE_ORIGIN = (os.environ.get("NIMBOTICS_SITE_ORIGIN") or "https://nimbotics.net
 LIBRARY_URL = (os.environ.get("NIMBOTICS_LIBRARY_URL") or SITE_ORIGIN).rstrip("/")
 # An engine's token for that Library; next to its database, readable only by the user who runs it.
 LINK_TOKEN_PATH = DB_PATH.parent / "library_token.json"
+# Lets the verifier post verdicts (app/verifier_cli.py). Unset = this site takes none.
+VERIFIER_KEY = os.environ.get("NIMBOTICS_VERIFIER_KEY") or None
 # Runs a person may share per day: each one stores files on the hosted site.
 DAILY_IMPORTS = int(os.environ.get("NIMBOTICS_DAILY_IMPORTS") or 50)
 # Unset = any localhost / 127.0.0.1 port (Next dev may move off :3000), plus SITE_ORIGIN in engine mode.

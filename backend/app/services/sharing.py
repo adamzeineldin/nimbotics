@@ -11,7 +11,8 @@ Only the owner changes visibility; work with no owner (sign-in off, before accou
 No duplicates in the public Library: a skill for a robot and layout that already has a public skill goes public only
 if it is measurably better than each of them (librarian.check.judge, the "Improve this skill" rule), and an uploaded
 robot whose model (passports.model_dir_hash) is already public is refused. A skill from an engine, not re-run here,
-never displaces one the Library computed itself (D107). Making something public records who did
+never displaces one the Library computed itself (D107), until the verifier has re-run it (D108). A skill the verifier
+refuted stays private for good. Making something public records who did
 it (their public display name) and when; making it private clears both.
 """
 
@@ -23,6 +24,7 @@ from app.models.robot import StoredModel
 from app.models.run import RunRecord
 from app.models.sharing import ItemKind, SharedItem, Visibility, VisibilityPlan
 from app.models.skill import ExperienceCapsule
+from app.models.verification import Verification
 from app.services.librarian.check import judge
 from app.services.registry import Registry, utcnow
 from app.services.robot_catalog import ROBOTS
@@ -138,6 +140,11 @@ def plan(registry: Registry, kind: ItemKind, item_id: str, visibility: Visibilit
     return VisibilityPlan(item=node.item(), visibility=visibility, also=[n.item() for n in also])
 
 
+def _trusted(skill: ExperienceCapsule) -> bool:
+    """Simulated by the Library itself, or re-run by its verifier and found to hold up."""
+    return skill.computed_on == "this_server" or (skill.verification is not None and skill.verification.status == "verified")
+
+
 def _shared_by(name: str | None) -> str:
     return f" (shared by {name})" if name else ""
 
@@ -146,14 +153,16 @@ def _duplicate(index: _Index, node: _Node) -> str | None:
     """Why making node public would duplicate the public Library, or None."""
     if node.kind == "skill":
         skill = index.skills[node.id]
+        if skill.verification and skill.verification.status == "refuted":
+            return f"This skill did not hold up when the Library re-ran it: {skill.verification.reason} It stays private."
         for rival in index.skills.values():
             if (rival.visibility != "public" or rival.skill_id == skill.skill_id
                     or rival.source_robot_id != skill.source_robot_id or rival.task.scene_id != skill.task.scene_id):
                 continue
-            if rival.computed_on == "this_server" and skill.computed_on == "publisher_computer":
+            if _trusted(rival) and not _trusted(skill):
                 return (f"The public Library already has the {_robot_name(skill.source_robot_id)}'s skill on "
                         f"{skill.task.scene_id}{_shared_by(rival.published_by)}, simulated by the Library itself. "
-                        "This one ran on your computer and was not re-run here, so it cannot replace it. It stays private.")
+                        "This one ran on your computer and was not re-run here yet, so it cannot replace it. It stays private.")
             verdict = judge(rival, skill)
             if not verdict.better:
                 return (f"The public Library already has the {_robot_name(skill.source_robot_id)}'s skill on "
@@ -208,6 +217,16 @@ def apply(registry: Registry, change: VisibilityPlan, published_by: str | None) 
         else:
             registry.set_robot_visibility(item.id, change.visibility, by, at)
     return change.model_copy(update={"applied": True})
+
+
+def apply_verdict(registry: Registry, capsule: ExperienceCapsule, verdict: Verification) -> None:
+    """Record the verifier's verdict on a skill and its run. A refuted skill leaves the public Library at once, without
+    the plan above: what others built on it carries its own verdict, so it cannot hold a refuted skill in place."""
+    hidden = {"visibility": "private", "published_by": None, "published_at": None} if verdict.status == "refuted" else {}
+    registry.update_skill(capsule.model_copy(update={"verification": verdict, **hidden}))
+    run = registry.get_run(str(capsule.provenance.get("run_id")))
+    if run is not None:
+        registry.save_run(run.model_copy(update={"verification": verdict, **hidden}))
 
 
 def _robot_name(robot_id: str | None) -> str:

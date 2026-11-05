@@ -41,7 +41,7 @@ export default function Page() {
             (<span className="font-mono text-sm">MODEL_API_KEY</span>).</li>
           <li>Opening the Lab copies public skills from the Library. It does not copy other people&apos;s uploaded robots.</li>
           <li>Nothing leaves your computer until you press Share to the Library, and then it stays private until you make it public.</li>
-          <li>Shared results say they were simulation-verified on your computer, because the Library does not run them again.</li>
+          <li>Once public, a shared skill is re-run by Nimbotics. Until then it says it was simulation-verified on your computer. If the re-run does not match what it claims, it leaves the public Library and you are told why.</li>
         </ul>
       </Section>
       <Section title="Connected computers">

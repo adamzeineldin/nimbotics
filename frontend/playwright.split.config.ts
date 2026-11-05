@@ -8,7 +8,7 @@ const ENGINE = "http://127.0.0.1:7862";
 const DATA = "../.e2e-split-data";
 const BLANK = "MODEL_API_KEY= NIMBOTICS_URSIM_BRIDGE_URL= GOOGLE_CLIENT_ID= GITHUB_CLIENT_ID= NIMBOTICS_APP_URL= DATABASE_URL= DATABASE_URL_POOLED= NIMBOTICS_S3_ENDPOINT= NIMBOTICS_S3_BUCKET=";
 // A test-only value: it just turns sign-in on, so these tests prove the engine does not need it.
-const SITE_ENV = `${BLANK} NIMBOTICS_SESSION_SECRET=e2e-split-test-secret NIMBOTICS_DB_PATH=${DATA}/site.db NIMBOTICS_ARTIFACT_DIR=${DATA}/site-artifacts NIMBOTICS_UPLOAD_DIR=${DATA}/site-uploads`;
+const SITE_ENV = `${BLANK} NIMBOTICS_VERIFIER_KEY=e2e-split-verifier-key NIMBOTICS_SESSION_SECRET=e2e-split-test-secret NIMBOTICS_DB_PATH=${DATA}/site.db NIMBOTICS_ARTIFACT_DIR=${DATA}/site-artifacts NIMBOTICS_UPLOAD_DIR=${DATA}/site-uploads`;
 const SEED = `.venv/bin/python -c "from fastapi.testclient import TestClient; from app.main import create_app; c = TestClient(create_app(mode='full')); c.__enter__(); c.__exit__(None, None, None)" && .venv/bin/python scripts/discover_skill.py --seed 42 --publish`;
 
 export default defineConfig({

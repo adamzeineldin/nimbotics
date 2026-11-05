@@ -22,14 +22,16 @@ from app.api import deps, imports as imports_api, link as link_api, password_aut
 from app.config import ARTIFACT_DIR
 from app.main import create_app
 from app.models.skill import ExperienceCapsule
+from app.models.verification import Verification
 from app.services import library_link
 from app.services.library_link import make_bundle, pull_links_absolute
-from app.services.registry import Registry
+from app.services.registry import Registry, utcnow
 from tests import factories
 
 SECRET = "test-secret"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
 MP4 = b"\0\0\0\x18ftypmp42" + b"\0" * 32
+VERDICT = {"status": "verified", "reason": "trust me", "checked_at": "2026-11-05T00:00:00Z", "simulator": "MuJoCo 3.17.0"}
 
 
 def _wait(client: TestClient, run_id: str, timeout: float = 90.0) -> dict:
@@ -206,7 +208,9 @@ def test_an_import_starts_private_with_owner_and_label_set_by_the_library(world,
     forged_run = {**run, "computed_on": "this_server", "visibility": "public", "started_by": "Nimbotics",
                   "published_by": "Nimbotics", "owner_id": bob.user_id}
     forged_capsule = {**capsule, "computed_on": "this_server", "visibility": "public", "published_by": "Nimbotics",
-                      "owner_id": bob.user_id, "pulled_from": "x", "shared_at": "2020-01-01T00:00:00Z"}
+                      "owner_id": bob.user_id, "pulled_from": "x", "shared_at": "2020-01-01T00:00:00Z",
+                      "verification": VERDICT}
+    forged_run["verification"] = VERDICT
     done = _send(world["site"], alice.token(), _zip(forged_run, forged_capsule))
     assert done.status_code == 201, done.text
     assert done.json()["skill_id"] == capsule["skill_id"]
@@ -216,6 +220,7 @@ def test_an_import_starts_private_with_owner_and_label_set_by_the_library(world,
         assert item.computed_on == "publisher_computer" and item.visibility == "private"
         assert item.owner_id == alice.user_id and item.published_by is None
     assert saved_skill.pulled_from is None and saved_skill.shared_at is None
+    assert saved_skill.verification is None and saved_run.verification is None
     assert saved_run.started_by == "alice (email)"
     assert bob.call("GET", f"/api/skills/{capsule['skill_id']}").status_code == 404
     assert world["site"].get(f"/api/runs/{run['run_id']}").status_code == 404
@@ -306,6 +311,15 @@ def test_an_import_that_does_not_hold_up_is_refused(world, alice, learned, chang
     assert why in done.json()["detail"]
     assert _site_registry(world).get_run(run["run_id"]) is None
     assert _site_registry(world).get_skill(capsule["skill_id"]) is None
+
+
+def test_a_task_type_the_library_lacks_is_refused(world, alice, learned):
+    run, capsule = _fresh(*_real_bundle(world, learned))
+    scene = "designed_on_someones_computer_s3"
+    capsule = {**capsule, "task": {**capsule["task"], "scene_id": scene}}
+    run["results"]["task"]["scene_id"] = scene
+    done = _send(world["site"], alice.token(), _zip(run, capsule))
+    assert done.status_code == 409 and "task type" in done.json()["detail"]
 
 
 def test_a_robot_the_library_cannot_stand_behind_is_refused(world, alice, learned):
@@ -462,7 +476,6 @@ def _public_skill_on_site(world, robot: str, scene_seed: int, family: str = "wal
     capsule = factories.capsule(sid, robot=robot, seed=scene_seed, family=family, route="over")
     capsule = capsule.model_copy(update={"provenance": {"run_id": rid}, "published_by": "erin"})
     from app.models.run import RunRecord
-    from app.services.registry import utcnow
     registry.save_run(RunRecord(
         run_id=rid, run_type="discover", status="succeeded", source_robot_id=robot, task_seed=scene_seed, planner="p",
         simulator="MuJoCo", created_at=utcnow(), artifacts={"video": f"/artifacts/runs/{rid}/execution.mp4"},
@@ -516,6 +529,46 @@ def test_pull_skips_and_reports_what_it_cannot_use(world):
     done = world["engine"].post("/api/link/pull").json()
     assert any(s["skill_id"] == uploaded.skill_id and "uploaded" in s["reason"] for s in done["skipped"])
     assert _engine_registry(world).get_skill(uploaded.skill_id) is None
+
+
+def test_pull_skips_a_task_type_this_engine_lacks_instead_of_reading_it_as_a_wall(world):
+    capsule = factories.capsule(f"skill_reach_over_{uuid.uuid4().hex[:6]}", robot="panda_01")
+    capsule = capsule.model_copy(update={
+        "task": capsule.task.model_copy(update={"scene_id": "designed_elsewhere_s3"}),
+        "provenance": {"run_id": f"run_{uuid.uuid4().hex}"},
+        "source_model_hash": _engine_registry(world).get_passport("panda_01").model_hash})
+    _site_registry(world).save_skill(capsule)
+    done = world["engine"].post("/api/link/pull").json()
+    assert any(s["skill_id"] == capsule.skill_id and "task type" in s["reason"] for s in done["skipped"])
+    assert _engine_registry(world).get_skill(capsule.skill_id) is None
+
+
+def test_pull_refreshes_a_verdict_and_removes_what_the_library_no_longer_offers(world):
+    with_hash = _engine_registry(world).get_passport("panda_01").model_hash
+    kept = _public_skill_on_site(world, "panda_01", 201)
+    gone = _public_skill_on_site(world, "panda_01", 202)
+    site = _site_registry(world)
+    site.update_skill(kept.model_copy(update={"source_model_hash": with_hash}))
+    site.update_skill(gone.model_copy(update={"source_model_hash": with_hash}))
+    assert world["engine"].post("/api/link/pull").status_code == 200
+    engine = _engine_registry(world)
+    assert engine.get_skill(kept.skill_id) is not None and engine.get_skill(gone.skill_id) is not None
+
+    verdict = Verification(status="verified", reason="held up", checked_at=utcnow(), simulator="MuJoCo 3.17.0")
+    site.update_skill(site.get_skill(kept.skill_id).model_copy(update={"verification": verdict}))
+    site.set_skill_visibility(gone.skill_id, "private")
+    done = world["engine"].post("/api/link/pull").json()
+    assert done["skills_removed"] >= 1
+    assert engine.get_skill(kept.skill_id).verification.status == "verified"
+    assert engine.get_run(kept.provenance["run_id"]).verification.status == "verified"
+    assert engine.get_skill(gone.skill_id) is None and engine.get_run(gone.provenance["run_id"]) is None
+
+
+def test_pull_never_removes_this_computers_own_work(world, learned):
+    own = _engine_registry(world).get_skill_by_run(learned["run_id"])
+    assert own.pulled_from is None
+    world["engine"].post("/api/link/pull")
+    assert _engine_registry(world).get_skill(own.skill_id) is not None
 
 
 def test_pull_says_so_when_the_library_cannot_be_reached(world, monkeypatch):
@@ -605,7 +658,6 @@ def test_make_bundle_only_holds_the_files_the_library_takes(tmp_path):
     (folder / "notes.txt").write_text("private")
     capsule = factories.capsule("skill_x")
     from app.models.run import RunRecord
-    from app.services.registry import utcnow
     run = RunRecord(run_id="r1", run_type="discover", status="succeeded", task_seed=1, planner="p", simulator="s",
                     created_at=utcnow())
     data = make_bundle(run, capsule, tmp_path)

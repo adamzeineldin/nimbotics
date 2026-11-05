@@ -15,6 +15,15 @@ export interface Health {
 /** Where a run or skill was simulated. "publisher_computer" was not re-run by Nimbotics (DECISIONS.md D107). */
 export type ComputedOn = "this_server" | "publisher_computer";
 
+/** What the verifier found when it re-ran a skill from an engine (DECISIONS.md D108). */
+export interface Verification {
+  status: "verified" | "refuted";
+  reason: string;
+  checked_at: string;
+  simulator: string;
+  measured: Record<string, number>;
+}
+
 export interface LinkStatus {
   connected: boolean;
   user_name: string | null;
@@ -24,6 +33,7 @@ export interface LinkStatus {
 export interface PullResult {
   library_url: string;
   skills_added: number;
+  skills_removed: number;
   runs_added: number;
   robots_added: string[];
   skipped: { skill_id: string; reason: string }[];
@@ -160,6 +170,7 @@ export interface RunEvent {
 
 export interface RunRecord {
   computed_on?: ComputedOn;
+  verification?: Verification | null;
   run_id: string;
   run_type: "motion_check" | "discover" | "transfer" | "benchmark" | "real_replay";
   status: RunStatus;
@@ -229,6 +240,7 @@ export interface CandidateSummary {
 
 export interface ExperienceCapsule {
   computed_on?: ComputedOn;
+  verification?: Verification | null;
   pulled_from?: string | null;
   shared_at?: string | null;
   schema_version: string;

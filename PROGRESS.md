@@ -731,3 +731,22 @@ Plan in DECISIONS.md D107.
 - ⬜ Slice 4: uploaded robots between engine and Library (needs a safety review of
   loading strangers' model files), designed task types, optional URSim, packaging, and moving the Library to a free host.
 - ⬜ Safari's handling of http://localhost from an https page is untested.
+
+## Library / engine split, slice 4a: the verifier ✅ (2026-11-05, branch only, not deployed)
+Plan in DECISIONS.md D108.
+- ✅ `make verify` (`app/verifier_cli.py`) reads public skills from engines with no verdict, re-runs each on the worker thread and
+  posts a verdict with `NIMBOTICS_VERIFIER_KEY`. Ordinary personal tokens cannot post. It reads only public data and stores nothing.
+- ✅ It trusts only a skill's robot, layout seed and route choice. Layout, placement and waypoints are regenerated and must match; IK
+  is solved again; physics runs; endpoint error, clearance, time, path length and traced path are compared with what was measured.
+- ✅ Verified: "✓ Simulation-verified by Nimbotics · re-run <date>", and the skill may compete under the improve rule. Refuted: skill and
+  run leave the public Library at once, the owner sees which claim failed, and it cannot go public again. Inconclusive: nothing posted.
+- ✅ A pull refreshes verdicts on its copies and removes copies the Library no longer offers publicly; this computer's own work stays.
+- ✅ False accusations measured, since a wrong refutation hides honest work: 83 honest skills (10 arms x 6 task types x 2 layouts; 37 other
+  tries found no route) all verified on the ARM machine that made them, and all 83 verified on x86 Linux in an emulated container, after
+  fixing an exact layout comparison that falsely refuted 74 of them there. Not yet checked on native x86 hardware or on Windows.
+- ✅ Fixed from slice 3: `family_of` reads an unknown task type as the basic wall, so pull's check could never fire. Pull and import now use
+  `known_scene`, and import refuses task types the Library lacks.
+- ✅ `make test` 568 passed, 1 skipped. `make e2e` 21 passed. `make e2e-split` 13 passed, running the real verifier on an honest skill and
+  on one forged by a sender that is not our engine. `make smoke` all PASS. `npm test` 7 passed. Lint clean.
+- ⬜ It does not check search effort (`candidate_outcomes`) or whether a run's video shows the same motion.
+- ⬜ Nothing schedules `make verify` yet: choose where it runs and set the key on the site, when the site moves to `library` mode.

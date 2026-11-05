@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.sharing import ComputedOn, Visibility
+from app.models.verification import Verification
 
 CAPSULE_SCHEMA_VERSION = "1.0"
 Vec3 = tuple[float, float, float]
@@ -130,6 +131,7 @@ class ExperienceCapsule(_Frozen):
     published_by: str | None = None
     published_at: datetime | None = None
     computed_on: ComputedOn = "this_server"
+    verification: Verification | None = None
     # On an engine: the Library this skill was copied from, or when this computer's own skill was sent there (D107).
     pulled_from: str | None = None
     shared_at: datetime | None = None

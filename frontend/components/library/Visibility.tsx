@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ApiError, changeVisibility } from "@/lib/api";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import type { ComputedOn, SharedKind, Visibility, VisibilityPlan } from "@/lib/types";
+import type { ComputedOn, SharedKind, Verification, Visibility, VisibilityPlan } from "@/lib/types";
 import { ErrorNote } from "../ui";
 
 /** "Shared by Ada · Nov 4": who made an item public and when. Nothing for private work or work from before accounts. */
@@ -18,13 +18,30 @@ export function SharedBy({ by, at, mine, className = "" }: {
   );
 }
 
-/** Says plainly when a result was simulated on someone's own computer and not re-run here (DECISIONS.md D107). */
-export function ComputedOnNote({ computedOn, className = "" }: { computedOn?: ComputedOn; className?: string }) {
+/** Says plainly where a result was simulated, and what happened when the Library re-ran it (DECISIONS.md D108). */
+export function ComputedOnNote({ computedOn, verification, className = "" }: {
+  computedOn?: ComputedOn; verification?: Verification | null; className?: string;
+}) {
   if (computedOn !== "publisher_computer") return null;
+  if (verification?.status === "refuted") {
+    return (
+      <span role="status" className={`text-xs text-bad ${className}`}>
+        This did not hold up when the Library re-ran it, so it was taken out of the public Library: {verification.reason}
+      </span>
+    );
+  }
+  if (verification?.status === "verified") {
+    return (
+      <span className={`text-xs text-good ${className}`}
+        title={`Nimbotics solved this route again and ran it in ${verification.simulator}. It matched what it claimed. First simulated on the publisher's computer.`}>
+        ✓ Simulation-verified by Nimbotics · re-run {fmtDate(verification.checked_at)}
+      </span>
+    );
+  }
   return (
     <span className={`text-xs text-ink-2 ${className}`}
-      title="The publisher ran this in the Nimbotics engine on their own computer. The Library checked the record but did not simulate it again.">
-      Simulation-verified on the publisher&apos;s computer · not re-run by Nimbotics
+      title="The publisher ran this in the Nimbotics engine on their own computer. The Library checked the record but has not simulated it again yet.">
+      Simulation-verified on the publisher&apos;s computer · not re-run by Nimbotics yet
     </span>
   );
 }

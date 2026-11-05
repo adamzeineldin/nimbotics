@@ -340,6 +340,18 @@ class Registry:
             row.owner_id = capsule.owner_id or row.owner_id
         return capsule
 
+    def delete_skill(self, skill_id: str) -> None:
+        with self._tx() as s:
+            row = s.get(SkillRow, skill_id)
+            if row:
+                s.delete(row)
+
+    def delete_run(self, run_id: str) -> None:
+        with self._tx() as s:
+            row = s.get(RunRow, run_id)
+            if row:
+                s.delete(row)
+
     def set_skill_visibility(self, skill_id: str, visibility: Visibility, published_by: str | None = None,
                              published_at: datetime | None = None) -> None:
         with self._tx() as s:

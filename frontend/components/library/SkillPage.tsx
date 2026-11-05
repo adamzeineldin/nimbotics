@@ -118,8 +118,9 @@ export function SkillPage({ group, robots, onChange, onShared }: SkillPageProps)
             </div>
             <SharedBy by={shown.latest.published_by} at={shown.latest.published_at} mine={shown.latest.mine}
               className="mb-2 block" />
-            <ComputedOnNote computedOn={shown.latest.computed_on} className="mb-2 block" />
-            {shown.latest.mine && (
+            <ComputedOnNote computedOn={shown.latest.computed_on} verification={shown.latest.verification} className="mb-2 block" />
+            {/* A refuted skill can never go public again, so it offers no button that could only be refused. */}
+            {shown.latest.mine && shown.latest.verification?.status !== "refuted" && (
               <div className="mb-3">
                 <VisibilityControl key={shown.latest.skill_id} kind="skill" id={shown.latest.skill_id}
                   visibility={shown.latest.visibility} onChanged={onShared} />

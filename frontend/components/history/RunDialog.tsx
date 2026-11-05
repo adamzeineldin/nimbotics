@@ -129,7 +129,7 @@ export function RunDialog({ runId, robots, onClose, onShowSkill }: RunDialogProp
             {[run.source_robot_id, run.target_robot_id].filter(Boolean).map(name).join(" → ") || "all robots"} · layout {run.task_seed} · {run.run_id}
           </p>}
           {run && <SharedBy by={run.published_by} at={run.published_at} mine={run.mine} className="mt-0.5 block" />}
-          {run && <ComputedOnNote computedOn={run.computed_on} className="mt-0.5 block" />}
+          {run && <ComputedOnNote computedOn={run.computed_on} verification={run.verification} className="mt-0.5 block" />}
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
           {skillScene && onShowSkill && (
@@ -139,7 +139,7 @@ export function RunDialog({ runId, robots, onClose, onShowSkill }: RunDialogProp
           <button type="button" onClick={() => ref.current?.close()} className="pill" aria-label="Close run">Close ✕</button>
         </div>
       </header>
-      {run?.mine && (
+      {run?.mine && run.verification?.status !== "refuted" && (
         <div className="mb-4"><VisibilityControl kind="run" id={run.run_id} visibility={run.visibility} /></div>
       )}
       {error && <ErrorNote message={error} />}

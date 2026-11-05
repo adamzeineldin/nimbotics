@@ -52,7 +52,7 @@ function Outcome({ activity, run, me, teacher }: { activity: Activity; run: RunR
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className={`min-w-0 flex-1 text-base ${run.status === "succeeded" ? "text-ink" : "text-bad"}`}>{text}</p>
       {activity === "replay" && <p className="text-xs text-ink-3">Recorded run, replayed. Nothing was retrained.</p>}
-      <ComputedOnNote computedOn={run.computed_on} className="w-full" />
+      <ComputedOnNote computedOn={run.computed_on} verification={run.verification} className="w-full" />
       {activity !== "replay" && saved && onEngine && (
         <p className="text-sm text-good">✓ Saved on this computer, in the Nimbotics engine.</p>
       )}

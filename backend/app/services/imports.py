@@ -27,6 +27,7 @@ from app.models.user import User
 from app.services import storage
 from app.services.registry import Registry, run_scene_id
 from app.services.robot_catalog import ROBOTS
+from app.services.task_families import known_scene
 
 RUN_ID = re.compile(r"run_\d{8}_\d{6}_[0-9a-f]{6}")
 SKILL_ID = re.compile(r"skill_[a-z0-9_]{1,80}")
@@ -191,6 +192,11 @@ def _check_robot(registry: Registry, run: RunRecord, capsule: ExperienceCapsule)
         raise ImportRefused(409, f"This skill was made on a different model of the {passport.short_name} than the Library's.")
 
 
+def _check_task(capsule: ExperienceCapsule) -> None:
+    if not known_scene(capsule.task.scene_id):
+        raise ImportRefused(409, "Skills on a task type you designed cannot be shared from an engine yet.")
+
+
 def _check_new(registry: Registry, run: RunRecord, capsule: ExperienceCapsule, user: User, artifact_dir: Path) -> None:
     held = registry.get_run(run.run_id) or registry.get_skill(capsule.skill_id)
     if held is None and not (artifact_dir / "runs" / run.run_id).exists():
@@ -219,6 +225,7 @@ def check_bundle(registry: Registry, bundle: Bundle, user: User, artifact_dir: P
     if missing:
         raise _bad(f"The bundle is missing files: {', '.join(sorted(missing))}.")
     _check_new(registry, run, capsule, user, artifact_dir)
+    _check_task(capsule)
     _check_robot(registry, run, capsule)
     _check_ancestors(registry, run, capsule, user)
 
@@ -234,7 +241,7 @@ def store_bundle(registry: Registry, bundle: Bundle, user: User, artifact_dir: P
             (partial / name).write_bytes(data)
         partial.rename(folder)
         ours = {"computed_on": "publisher_computer", "visibility": "private", "owner_id": user.user_id, "mine": False,
-                "published_by": None, "published_at": None}
+                "published_by": None, "published_at": None, "verification": None}
         registry.save_run(run.model_copy(update={**ours, "started_by": started_by, "error": None}))
         registry.save_skill(capsule.model_copy(update={**ours, "pulled_from": None, "shared_at": None}))
     except IntegrityError as exc:

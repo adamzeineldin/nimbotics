@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.sharing import ComputedOn, Visibility
+from app.models.verification import Verification
 
 RunStatus = Literal[
     "queued",
@@ -72,6 +73,7 @@ class RunRecord(BaseModel):
     published_by: str | None = None
     published_at: datetime | None = None
     computed_on: ComputedOn = "this_server"
+    verification: Verification | None = None
 
 
 class MotionCheckRequest(BaseModel):

@@ -62,6 +62,7 @@ class PullResult(BaseModel):
     model_config = ConfigDict(frozen=True)
     library_url: str
     skills_added: int = 0
+    skills_removed: int = 0
     runs_added: int = 0
     robots_added: list[str] = Field(default_factory=list)
     skipped: list[SkippedSkill] = Field(default_factory=list)

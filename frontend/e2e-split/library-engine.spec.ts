@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const SITE = "http://127.0.0.1:8012";
@@ -14,12 +15,75 @@ async function skillCount(request: APIRequestContext, base: string): Promise<num
   return ((await (await request.get(`${base}/api/skills`)).json()) as unknown[]).length;
 }
 
+async function fileEntries(request: APIRequestContext, run: { artifacts: Record<string, string> }): Promise<Record<string, Buffer>> {
+  const entries: Record<string, Buffer> = {};
+  for (const link of Object.values(run.artifacts)) {
+    entries[`files/${link.split("/").pop()}`] = await (await request.get(`${ENGINE}${link}`)).body();
+  }
+  return entries;
+}
+
+/** A zip with no compression, enough to act as a sender who is not our engine. */
+function zipStored(files: Record<string, string | Buffer>): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc32 = (data: Buffer) => {
+    let c = 0xffffffff;
+    for (const byte of data) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.from(content);
+    const nameBytes = Buffer.from(name);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nameBytes.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += local.length + nameBytes.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+/** The real verifier command, against the real site. */
+function runVerifier(): string {
+  const done = spawnSync(".venv/bin/python", ["-m", "app.verifier_cli", "--library", SITE, "--limit", "20"], {
+    cwd: "../backend", encoding: "utf8", timeout: 180_000,
+    env: { ...process.env, NIMBOTICS_VERIFIER_KEY: "e2e-split-verifier-key", MODEL_API_KEY: "" },
+  });
+  expect(done.status, done.stderr).toBe(0);
+  return done.stdout;
+}
+
 /** A skill on the engine not yet sent anywhere, for proving a revoked connection is refused. */
 async function learnedAgain(request: APIRequestContext): Promise<string> {
-  const skills = (await (await request.get(`${ENGINE}/api/skills`)).json()) as { skill_id: string; pulled_from: string | null; shared_at: string | null }[];
-  const unsent = skills.find((s) => !s.pulled_from && !s.shared_at);
+  const skills = (await (await request.get(`${ENGINE}/api/skills`)).json()) as { skill_id: string; pulled_from: string | null; shared_at: string | null; parent_skill_id: string | null }[];
+  const unsent = skills.find((s) => !s.pulled_from && !s.shared_at && !s.parent_skill_id);
   if (!unsent) throw new Error("The earlier tests should have left an unshared skill on the engine");
   return unsent.skill_id;
+}
+
+/** Learn on one exact layout: new layouts are random, and an honest search can fail on some of them. */
+async function learnOnLayout(page: Page, robot: string, layout: number): Promise<void> {
+  await page.locator("summary", { hasText: "Repeat an exact layout" }).click();
+  await page.getByRole("checkbox", { name: "Use an exact layout number" }).check();
+  await page.getByRole("spinbutton", { name: "Layout number" }).fill(String(layout));
+  await page.getByRole("button", { name: `Let the ${robot} learn it` }).click();
 }
 
 /** Every request this page sends to the engine, so a test can prove browsing never reaches for it. */
@@ -107,7 +171,7 @@ test("a robot learns on the engine with no site account, and the site stays empt
   const before = await skillCount(request, ENGINE);
   const siteBefore = await skillCount(request, SITE);
   await page.goto("/lab?robot=ur5e_01&task=wall_roof_v1");
-  await page.getByRole("button", { name: "Let the UR5e learn it" }).click();
+  await learnOnLayout(page, "UR5e", 3);
   await expect(page.getByText("Saved on this computer")).toBeVisible({ timeout: 180_000 });
   expect(await skillCount(request, ENGINE)).toBe(before + 1);
   expect(await skillCount(request, SITE)).toBe(siteBefore);
@@ -160,7 +224,7 @@ test("connect, share, and the Library labels it and keeps it private until asked
   const status = await (await request.get(`${ENGINE}/api/link/status`)).text();
   expect(status).not.toContain("nimb_");
 
-  await page.getByRole("button", { name: "Let the UR5e learn it" }).click();
+  await learnOnLayout(page, "UR5e", 3);
   await expect(page.getByText("Saved on this computer")).toBeVisible({ timeout: 180_000 });
   const before = await skillCount(request, SITE);
   await page.getByRole("button", { name: "Share to the Library" }).click();
@@ -172,7 +236,7 @@ test("connect, share, and the Library labels it and keeps it private until asked
   expect(mine).toHaveLength(1);
   expect(mine[0].computed_on).toBe("publisher_computer");
   await page.goto(`/library?who=mine&view=skills&open=${mine[0].task.scene_id}`);
-  await expect(page.getByText(/Simulation-verified on the publisher's computer · not re-run by Nimbotics/).first()).toBeVisible();
+  await expect(page.getByText(/Simulation-verified on the publisher's computer · not re-run by Nimbotics yet/).first()).toBeVisible();
 
   const shared = await page.request.post(`${SITE}/api/visibility`, { data: { kind: "skill", id: mine[0].skill_id, visibility: "public", confirm: true } });
   expect(shared.status(), await shared.text()).toBe(200);
@@ -182,6 +246,16 @@ test("connect, share, and the Library labels it and keeps it private until asked
   expect(served.status()).toBe(200);
   expect(served.headers()["content-type"]).toContain("video/mp4");
 
+  // The verifier re-runs it for real, and the label changes for everyone.
+  expect(runVerifier()).toContain("Verified 1, refuted 0");
+  const checked = await (await request.get(`${SITE}/api/skills/${mine[0].skill_id}`)).json();
+  expect(checked.capsule.verification.status).toBe("verified");
+  expect(checked.capsule.verification.measured.collisions).toBe(0);
+  await page.goto(`/library?view=skills&open=${mine[0].task.scene_id}`);
+  await expect(page.getByText(/Simulation-verified by Nimbotics · re-run/).first()).toBeVisible();
+  // With nothing left waiting, a second pass does nothing.
+  expect(runVerifier()).toContain("Verified 0, refuted 0");
+
   // Disconnecting from the account page stops that computer sharing.
   await page.goto("/engine");
   const computers = page.getByRole("list", { name: "Connected computers" });
@@ -190,4 +264,35 @@ test("connect, share, and the Library labels it and keeps it private until asked
   const refused = await request.post(`${ENGINE}/api/link/share`, { data: { skill_id: await learnedAgain(request) } });
   expect(refused.status()).toBe(409);
   expect((await refused.json()).detail).toContain("connect it again");
+});
+
+test("a shared skill whose numbers are made up is caught and leaves the public Library", async ({ page, request }) => {
+  await page.request.post(`${SITE}/api/auth/register`, { data: { name: "Forger", email: `forger.${Date.now()}@example.com`, password: "correct horse battery" } });
+  const token = (await (await page.request.post(`${SITE}/api/tokens`, { data: { name: "forged" } })).json()).token as string;
+
+  // A real local skill and its real run, with one claim changed: the execution time is cut in half.
+  const unsent = await learnedAgain(request);
+  const { capsule } = await (await request.get(`${ENGINE}/api/skills/${unsent}`)).json();
+  const run = await (await request.get(`${ENGINE}/api/runs/${capsule.provenance.run_id}`)).json();
+  const forged = { ...capsule, validation: { ...capsule.validation, simulated_seconds: capsule.validation.simulated_seconds / 2 } };
+  const bundle = zipStored({ "manifest.json": JSON.stringify({ run, capsule: forged }), ...await fileEntries(request, run) });
+  const sent = await request.post(`${SITE}/api/imports`, {
+    data: bundle, headers: { authorization: `Bearer ${token}`, "content-type": "application/zip" },
+  });
+  expect(sent.status(), await sent.text()).toBe(201);
+  const shared = await page.request.post(`${SITE}/api/visibility`, { data: { kind: "skill", id: capsule.skill_id, visibility: "public", confirm: true } });
+  expect(shared.status(), await shared.text()).toBe(200);
+  expect((await request.get(`${SITE}/api/skills/${capsule.skill_id}`)).status()).toBe(200);
+
+  expect(runVerifier()).toContain("refuted 1");
+  expect((await request.get(`${SITE}/api/skills/${capsule.skill_id}`)).status()).toBe(404);
+  expect((await request.get(`${SITE}/api/runs/${run.run_id}`)).status()).toBe(404);
+
+  // Its owner is told why, and cannot put it back.
+  await page.goto(`/library?who=mine&view=skills&open=${capsule.task.scene_id}`);
+  await expect(page.getByText(/did not hold up when the Library re-ran it.*execution time/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make this skill public" })).toBeHidden();
+  const again = await page.request.post(`${SITE}/api/visibility`, { data: { kind: "skill", id: capsule.skill_id, visibility: "public", confirm: true } });
+  expect(again.status()).toBe(409);
+  expect((await again.json()).detail).toContain("did not hold up");
 });

@@ -14,7 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api import (
     auth, benchmarks, blog, controller, demo, health, imports, library, link, password_auth, real_data, robots, runs,
-    sharing, skills, tasks, tokens, transfers,
+    sharing, skills, tasks, tokens, transfers, verifications,
 )
 from app.artifact_files import ArtifactFiles
 from app.canonical_host import WwwRedirect
@@ -101,6 +101,7 @@ def create_app(
     else:
         app.include_router(tokens.router)
         app.include_router(imports.router)
+        app.include_router(verifications.router)
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/artifacts", ArtifactFiles(directory=ARTIFACT_DIR), name="artifacts")
     if web_dir is not None:

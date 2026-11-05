@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import zipfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,7 +25,7 @@ from app.models.skill import ExperienceCapsule
 from app.services.imports import FILE_CHECKS, FILES_PREFIX, MANIFEST
 from app.services.registry import Registry, utcnow
 from app.services.robot_catalog import ROBOTS
-from app.services.task_families import TASK_TYPES, family_of
+from app.services.task_families import known_scene
 
 log = logging.getLogger(__name__)
 
@@ -147,6 +148,7 @@ class PullPlan:
 
     found: tuple[tuple[ExperienceCapsule, RunRecord], ...]
     skipped: tuple[SkippedSkill, ...]
+    offered: Mapping[str, ExperienceCapsule]
 
     @property
     def robots(self) -> frozenset[str]:
@@ -157,8 +159,10 @@ def _why_not_usable(capsule: ExperienceCapsule) -> str | None:
     decl = ROBOTS.get(capsule.source_robot_id)
     if decl is None or decl.source != "menagerie":
         return "It is on an uploaded robot, and uploaded robots are not copied to this computer yet."
-    if family_of(capsule.task.scene_id) not in TASK_TYPES:
+    if not known_scene(capsule.task.scene_id):
         return "Its task type is not on this computer."
+    if capsule.verification and capsule.verification.status == "refuted":
+        return "The Library re-ran it and it did not hold up."
     return None
 
 
@@ -187,7 +191,7 @@ def plan_pull(registry: Registry, client: httpx.Client) -> PullPlan:
             skipped.append(SkippedSkill(skill_id=capsule.skill_id, reason=reason))
         else:
             found.append((capsule, run))
-    return PullPlan(tuple(found), tuple(skipped))
+    return PullPlan(tuple(found), tuple(skipped), {c.skill_id: c for c in capsules})
 
 
 def _fetch_run(client: httpx.Client, capsule: ExperienceCapsule) -> RunRecord | None:
@@ -198,8 +202,30 @@ def _fetch_run(client: httpx.Client, capsule: ExperienceCapsule) -> RunRecord | 
         return None
 
 
+def _sync_copies(registry: Registry, offered: Mapping[str, ExperienceCapsule], url: str) -> int:
+    """Copies follow the Library: a new verdict is taken over, and what it no longer offers publicly goes. Returns how
+    many went. This computer's own work is never touched, and neither is anything built on a removed copy."""
+    removed = 0
+    for local in registry.list_skills():
+        if local.pulled_from != url:
+            continue
+        run_id = str(local.provenance.get("run_id"))
+        fresh = offered.get(local.skill_id)
+        if fresh is None:
+            registry.delete_skill(local.skill_id)
+            registry.delete_run(run_id)
+            removed += 1
+        elif fresh.verification != local.verification:
+            registry.update_skill(local.model_copy(update={"verification": fresh.verification}))
+            run = registry.get_run(run_id)
+            if run is not None:
+                registry.save_run(run.model_copy(update={"verification": fresh.verification}))
+    return removed
+
+
 def apply_pull(registry: Registry, plan: PullPlan, url: str, robots_added: list[str]) -> PullResult:
     """Save what can be used here. A skill made on another version of an arm's model is reported, not copied."""
+    removed = _sync_copies(registry, plan.offered, url)
     skills, runs, skipped = 0, 0, list(plan.skipped)
     for capsule, run in plan.found:
         passport = registry.get_passport(capsule.source_robot_id)
@@ -216,7 +242,8 @@ def apply_pull(registry: Registry, plan: PullPlan, url: str, robots_added: list[
         registry.save_skill(capsule.model_copy(update={"owner_id": None, "visibility": "public", "mine": False,
                                                        "pulled_from": url, "shared_at": None}))
         skills += 1
-    return PullResult(library_url=url, skills_added=skills, runs_added=runs, robots_added=robots_added, skipped=skipped)
+    return PullResult(library_url=url, skills_added=skills, skills_removed=removed, runs_added=runs,
+                      robots_added=robots_added, skipped=skipped)
 
 
 # ---------------------------------------------------------------- sharing

@@ -62,6 +62,7 @@ function PullNote({ pull, error }: { pull: PullResult | null; error: string | nu
   return (
     <span className="text-ink-2">
       {pull.skills_added > 0 ? `Copied ${added} from the Library.` : "Up to date with the Library."}
+      {pull.skills_removed > 0 && ` Removed ${pull.skills_removed} it no longer offers.`}
       {pull.skipped.length > 0 && (
         <span title={pull.skipped.map((s) => `${s.skill_id}: ${s.reason}`).join("\n")} className="ml-1 text-ink-3 underline decoration-dotted">
           {pull.skipped.length} could not be used here

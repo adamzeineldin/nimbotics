@@ -181,6 +181,12 @@ def generate_task(seed: int = DEFAULT_SEED, family: str = SCENE_FAMILY) -> TaskS
     return TASK_TYPES[family].generate(seed)
 
 
+def known_scene(scene_id: str) -> bool:
+    """True when this computer has the scene's task type. family_of cannot say: it reads unknown ones as the wall."""
+    family, sep, seed = scene_id.rpartition("_s")
+    return bool(sep and seed.isdigit() and family in TASK_TYPES)
+
+
 def family_of(scene_id: str) -> str:
     """'shelf_v1_s42' -> 'shelf_v1'. A family that is not loaded reads as the basic wall."""
     family, sep, seed = scene_id.rpartition("_s")
