@@ -627,5 +627,12 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ not started
 - ✅ Checked against the live codespace: the settings reader returns exactly the 11 settings the site uses plus the
   tunnel token (names and lengths only were shown); it first returned the 2 unset ones with their own names as values,
   now skipped.
-- ⬜ Not yet run against a server: the owner creates it (amd64, Ubuntu 24.04, ssh key for root), then runs
-  `prepare` and `cutover`. Then delete the codespace.
+- ✅ Live on Hetzner (2026-11-05): CX23 `nimbotics` (2 vCPU, 4 GB + 4 GB swap, 40 GB, Nuremberg, $7.09 a month);
+  CX33–CX53 were out of stock in every EU location. The codespace had been stopped by GitHub for billing (site down,
+  Cloudflare 530), so its settings could not be copied: they came from the local `.env`, Neon, Cloudflare (same
+  tunnel token) and a new R2 token `nimbotics-server`; a new session secret signs everyone out once. Image built on
+  the server (14 GB disk used after cache cleanup). Checked: /api/health 200, www → 308, 36 runs and 11 skills from
+  Neon, R2 read and write in the logs, URSim 5.26 ready.
+- ⬜ API calls take ~1.1–1.4 s: the server is in Germany and Neon is in US East, so every query crosses the Atlantic.
+  A Neon project in Frankfurt (copied with `scripts/copy_to_cloud.py`) would fix it.
+- ⬜ Delete the stopped codespace (its disk still bills) and the old R2 token `nimbotics-site`.
