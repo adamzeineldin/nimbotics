@@ -9,9 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 
 RESERVED_PREFIXES = ("api/", "artifacts/")
+# The export saves the data for the /robots page as robots.txt, so crawlers would read that instead of a robots file.
+# X checks this file before it builds a link card.
+ROBOTS_PATH = "robots.txt"
+ROBOTS_TXT = "User-agent: *\nAllow: /\n"
 
 
 def _resolve(root: Path, path: str) -> Path | None:
@@ -26,10 +30,13 @@ def _resolve(root: Path, path: str) -> Path | None:
 def mount_web(app: FastAPI, web_dir: Path) -> None:
     root = web_dir.resolve()
 
-    @app.get("/{path:path}", include_in_schema=False)
-    def web(path: str) -> FileResponse:
+    # HEAD too: some crawlers send it before GET, and treat an error as a page they cannot read.
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def web(path: str) -> Response:
         if path.startswith(RESERVED_PREFIXES):
             raise HTTPException(404, "Not Found")
+        if path == ROBOTS_PATH:
+            return PlainTextResponse(ROBOTS_TXT)
         found = _resolve(root, path.strip("/") or "index.html")
         if found is not None:
             return FileResponse(found)
