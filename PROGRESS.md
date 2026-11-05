@@ -684,3 +684,13 @@ redirects into the Library and the Lab. What really started work outside the Lab
 - ⬜ A motion check for a robot the engine lacks gets the engine's 404/409 message; slice 3 brings Library robots over.
 - ⬜ Safari's handling of http://localhost from an https page is untested.
 - ⬜ `POST /api/benchmarks` and `POST /api/real-data/replays` have no button in the website, so nothing moved for them.
+
+## Link previews for X and other sites 🟡 (2026-11-05, not deployed)
+- ✅ Open Graph and X card tags in `app/layout.tsx`, with `app/opengraph-image.png` (1200x630, 219 KB) captured from the
+  real landing hero by `scripts/og-image.mjs`. The arm in it is the site's decorative illustration, not simulation evidence.
+- ✅ Checked on the static export production uses: tags are in the `<head>` of `/` and `/engine`, and the image returns
+  200 `image/png` through `mount_web` with a Twitterbot user agent. `npm test` 6 passed, lint clean, `make smoke` all PASS.
+- 🟡 `make test` could not be run clean: another session's uncommitted backend work was in this checkout. Without
+  `tests/test_library_link.py`: 428 passed, 20 failed, 19 of them `read_body` undefined in that session's `api/robots.py`.
+  The four failing test files pass on a clean copy of the last commit (53 passed, 1 skipped). This change has no backend code.
+- ⬜ Not seen on X or any other site yet, because nimbotics.net does not have this change.
