@@ -700,7 +700,7 @@ redirects into the Library and the Lab. What really started work outside the Lab
 - ✅ The card shows in iMessage. It did not show on X, which led to two fixes, deployed as `eb9fe24` on `deploy/preview-card`
   (full backend suite on that commit: 445 passed, 1 skipped): `/robots.txt` was the export's data for the `/robots` page, now
   a real robots file, and pages answered HEAD with 405, now 200. Whether these were the cause of X's missing card is unproven.
-- ⬜ Cloudflare still serves its cached copy of the old `/robots.txt`; the server itself returns the new one.
+- ✅ Purged the single URL `/robots.txt` from Cloudflare's cache; the public file is now the new 23-byte one.
 - ⬜ Not yet seen on X. X may also remember the plain address, so test with a fresh one such as `https://nimbotics.net/?card=2`.
 
 ## Library / engine split, slice 3: the engine and the Library talk ✅ (2026-11-05, branch only, not deployed)
