@@ -16,6 +16,18 @@ test("home shows the hero and, below it, how it works", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Library", "Lab", "Blog"]);
 });
 
+test("a site that simulates never contacts an engine on this computer", async ({ page }) => {
+  const engine: string[] = [];
+  page.on("request", (r) => { if (new URL(r.url()).port === "7860") engine.push(r.url()); });
+  await page.goto("/lab");
+  await expect(page.getByRole("heading", { name: "Lab" })).toBeVisible();
+  await expect(page.getByText("on your computer")).toBeHidden();
+  await page.goto("/library?view=robots");
+  await page.getByRole("button", { name: "+ Add a robot" }).click();
+  await expect(page.getByRole("button", { name: "Add iiwa 14 to the fleet" })).toBeVisible();
+  expect(engine).toEqual([]);
+});
+
 test("robots page explains each robot plainly and keeps model-derived fields one click away", async ({ page }) => {
   await page.goto("/robots?robot=ur5e_01");
   await expect(page).toHaveURL(/\/library\?open=ur5e_01&view=robots$/);

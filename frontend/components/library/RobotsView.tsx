@@ -1,14 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { enableRobot } from "@/lib/api";
 import { useApiUrl } from "@/lib/backend";
 import { useApi } from "@/lib/useApi";
-import type { CatalogEntry, RobotSummary, StoredModel } from "@/lib/types";
-import { ActButton } from "../auth/SignIn";
-import { UploadRobot } from "../robots/UploadRobot";
+import type { RobotSummary, StoredModel } from "@/lib/types";
+import { WorkspaceGate } from "../lab/WorkspaceGate";
+import { AddRobot } from "../robots/AddRobot";
 import type { TaskGroup } from "../skills/grouping";
-import { ErrorNote } from "../ui";
 import { matchesSearch, type LibraryQuery, type LibrarySort } from "./query";
 import { ModelCard } from "./ModelCard";
 import { Paged } from "./Paged";
@@ -49,44 +47,6 @@ function FleetCard({ robot, skills, onOpen }: { robot: RobotSummary; skills: num
   );
 }
 
-function Catalog({ entries, onAdded }: { entries: CatalogEntry[]; onAdded: (id: string) => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const available = entries.filter((e) => !e.in_fleet);
-  if (available.length === 0) return null;
-  async function add(id: string) {
-    setBusy(id);
-    setError(null);
-    try {
-      await enableRobot(id);
-      onAdded(id);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-  return (
-    <div className="space-y-3">
-      {error && <ErrorNote message={error} />}
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {available.map((e) => (
-          <li key={e.robot_id} className="soft-card flex items-center justify-between gap-3 p-4">
-            <div className="min-w-0">
-              <div className="font-medium">{e.display_name}</div>
-              <div className="truncate text-xs text-ink-3" title={e.model_source}>{e.maker}</div>
-            </div>
-            <ActButton onClick={() => void add(e.robot_id)} disabled={busy !== null} aria-label={`Add ${e.short_name} to the fleet`}
-              className="pill shrink-0 text-xs disabled:opacity-50">
-              {busy === e.robot_id ? "Measuring…" : "+ Add"}
-            </ActButton>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 interface RobotsViewProps {
   /** Every robot in the fleet (for the robot page). */
   robots: RobotSummary[];
@@ -105,7 +65,6 @@ interface RobotsViewProps {
 /** The fleet as paged cards; opening one shows the robot's page. Adding a robot sits behind one button. */
 export function RobotsView({ robots, shown, groups, layoutName, query, onChange, onFleetChanged, mineOnly }: RobotsViewProps) {
   const [adding, setAdding] = useState(false);
-  const catalog = useApi<CatalogEntry[]>(adding ? "/api/robots/catalog" : null);
   const models = useApi<StoredModel[]>("/api/robots/models");
   // Stored models know no skills, so a task filter hides them.
   const shownModels = query.task ? [] : (models.data ?? []).filter((m) => (!mineOnly || m.mine) && matchesSearch(query.q, [m.name]));
@@ -118,7 +77,6 @@ export function RobotsView({ robots, shown, groups, layoutName, query, onChange,
   // A catalog arm opens its page; an upload stays put so its report (what Nimbotics completed) stays readable.
   const added = (id: string) => {
     onFleetChanged();
-    catalog.reload();
     setAdding(false);
     onChange({ open: id });
   };
@@ -137,10 +95,11 @@ export function RobotsView({ robots, shown, groups, layoutName, query, onChange,
         </button>
       </div>
       {adding && (
-        <section aria-label="Add a robot" className="space-y-3">
-          {catalog.error && <ErrorNote message={catalog.error} />}
-          {catalog.data && <Catalog entries={catalog.data} onAdded={added} />}
-          <UploadRobot onAdded={() => { onFleetChanged(); models.reload(); }} />
+        <section aria-label="Add a robot">
+          {/* Adding measures the robot in MuJoCo, so it goes where simulation runs. */}
+          <WorkspaceGate compact>
+            <AddRobot onCatalogAdded={added} onUploaded={() => { onFleetChanged(); models.reload(); }} />
+          </WorkspaceGate>
         </section>
       )}
       {shown.length === 0 && shownModels.length === 0 ? <p className="soft-card p-8 text-center text-sm text-ink-3">No robots match.</p> : shown.length > 0 && (

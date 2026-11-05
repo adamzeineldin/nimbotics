@@ -55,8 +55,11 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     import uvicorn
 
+    # The object, not "app.main:app": uvicorn resolves a string from the current folder, which may hold another `app`.
+    from app.main import app
+
     print(f"Nimbotics engine on http://{ENGINE_HOST}:{args.port} (data in {home}). Press Ctrl+C to stop.")
-    uvicorn.run("app.main:app", host=ENGINE_HOST, port=args.port, log_level="info")
+    uvicorn.run(app, host=ENGINE_HOST, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ Mode = Literal["full", "library", "engine"]
 MODES: tuple[Mode, ...] = ("full", "library", "engine")
 LOCAL_ORIGINS = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
 ENGINE_OFFLINE = ("This site does not run simulations. Runs happen in the Nimbotics engine on your computer: "
-                  "start it with `nimbotics-engine`, then try again.")
+                  "start it (the /engine page says how), then try again.")
 
 
 def parse_mode(value: str | None) -> Mode:

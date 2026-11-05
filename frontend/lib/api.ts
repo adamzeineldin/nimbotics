@@ -46,15 +46,15 @@ export async function apiFetch<T>(path: string, init?: RequestInit, base: string
 }
 
 /** Add a catalog arm to the fleet (its passport is computed from the model first). */
-export function enableRobot(robotId: string): Promise<RobotSummary> {
-  return apiFetch<RobotSummary>(`/api/robots/${robotId}/enable`, { method: "POST" });
+export function enableRobot(robotId: string, base: string = API_BASE): Promise<RobotSummary> {
+  return apiFetch<RobotSummary>(`/api/robots/${robotId}/enable`, { method: "POST" }, base);
 }
 
-export function startMotionCheck(robotId: string, seed = 7): Promise<RunRecord> {
+export function startMotionCheck(robotId: string, seed = 7, base: string = API_BASE): Promise<RunRecord> {
   return apiFetch<RunRecord>(`/api/robots/${robotId}/motion-check`, {
     method: "POST",
     body: JSON.stringify({ seed }),
-  });
+  }, base);
 }
 
 /** `publish`: save the verified skill with the run, so nothing waits on a separate save step. */
@@ -95,13 +95,15 @@ export function startImprove(skillId: string, sourceSkillId: string, base: strin
 /** Upload your own arm: the file itself is the request body (.xml, .urdf or .zip). */
 /** Upload a robot. Several possible arms: 409 with `ApiError.detail.options`; repeat with one as `tool`, or with
  * `modelOnly` to keep it without an arm. */
-export function uploadRobot(file: File, name: string, opts: { tool?: string; modelOnly?: boolean } = {}): Promise<UploadResult> {
+export function uploadRobot(
+  file: File, name: string, opts: { tool?: string; modelOnly?: boolean } = {}, base: string = API_BASE,
+): Promise<UploadResult> {
   const q = new URLSearchParams({
     name, filename: file.name, ...(opts.tool ? { tool: opts.tool } : {}), ...(opts.modelOnly ? { mode: "model_only" } : {}),
   });
   return apiFetch<UploadResult>(`/api/robots/upload?${q}`, {
     method: "POST", body: file, headers: { "content-type": "application/octet-stream" },
-  });
+  }, base);
 }
 
 /** Which task type a goal is, and which saved skills `robotId` should learn from (Muse, or the offline scout). */
@@ -124,8 +126,8 @@ export function changeVisibility(kind: SharedKind, id: string, visibility: Visib
   return apiFetch<VisibilityPlan>("/api/visibility", { method: "POST", body: JSON.stringify({ kind, id, visibility, confirm }) });
 }
 
-export function publishSkill(runId: string): Promise<ExperienceCapsule> {
-  return apiFetch<ExperienceCapsule>("/api/skills", { method: "POST", body: JSON.stringify({ run_id: runId }) });
+export function publishSkill(runId: string, base: string = API_BASE): Promise<ExperienceCapsule> {
+  return apiFetch<ExperienceCapsule>("/api/skills", { method: "POST", body: JSON.stringify({ run_id: runId }) }, base);
 }
 
 export function startTransfer(
@@ -211,14 +213,15 @@ export function subscribeRun(
 export function runToCompletion(
   starter: () => Promise<RunRecord>,
   onEvent: (ev: RunEvent) => void,
+  base: string = API_BASE,
 ): { done: Promise<RunRecord>; cancel: () => void } {
   let cancel = () => {};
   const done = starter().then(
     (queued) =>
       new Promise<RunRecord>((resolve, reject) => {
         cancel = subscribeRun(queued.run_id, onEvent, () => {
-          apiFetch<RunRecord>(`/api/runs/${queued.run_id}`).then(resolve, reject);
-        });
+          apiFetch<RunRecord>(`/api/runs/${queued.run_id}`, undefined, base).then(resolve, reject);
+        }, base);
       }),
   );
   return { done, cancel: () => cancel() };

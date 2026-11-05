@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch, publishSkill, runToCompletion, startDiscover, startTransfer } from "@/lib/api";
+import { API_BASE, apiFetch, publishSkill, runToCompletion, startDiscover, startTransfer } from "@/lib/api";
+import { BackendProvider, useBase, useOnEngine, useWorkspace } from "@/lib/backend";
 import { fmtDateTime } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import type { DemoStory, ExperienceCapsule, RobotPassport, RunEvent, RunRecord } from "@/lib/types";
+import { EngineBadge } from "../lab/EngineNeeded";
 import { Badge, ErrorNote } from "../ui";
 import { Logo } from "../Logo";
 import {
@@ -23,8 +25,34 @@ type Mode = "replay" | "live";
 interface Story { source: { run: RunRecord; capsule: ExperienceCapsule | null } | null; target: { run: RunRecord; capsule: ExperienceCapsule | null } | null }
 const EMPTY: Story = { source: null, target: null };
 
+/**
+ * Replay reads the site. Run live goes where simulation runs (D106), and only then looks for it, so opening the
+ * presentation never contacts the engine.
+ */
 export function PresentationMode() {
   const [mode, setMode] = useState<Mode>("replay");
+  const { workspace } = useWorkspace(mode === "live");
+  const onEngine = mode === "live" && workspace?.kind === "engine";
+  const noEngine = mode === "live" && workspace?.kind === "none";
+  const checking = mode === "live" && workspace === null;
+  return (
+    <BackendProvider base={onEngine ? workspace.base : API_BASE}>
+      <Presentation mode={mode} setMode={setMode} canRun={!noEngine && !checking} noEngine={noEngine} />
+    </BackendProvider>
+  );
+}
+
+interface PresentationProps {
+  mode: Mode;
+  setMode: (mode: Mode) => void;
+  /** Somewhere can simulate the live demo. */
+  canRun: boolean;
+  noEngine: boolean;
+}
+
+function Presentation({ mode, setMode, canRun, noEngine }: PresentationProps) {
+  const base = useBase();
+  const onEngine = useOnEngine();
   const [story, setStory] = useState<Story>(EMPTY);
   const [note, setNote] = useState("");
   const [scene, setScene] = useState(0);
@@ -73,33 +101,34 @@ export function PresentationMode() {
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
     setStory(EMPTY); setScene(0); setEvents([]); setError(null); setBusy(true); setPlaying(true); setNote("");
     try {
-      const src = await runToCompletion(() => startDiscover(SOURCE, LIVE_SEED), (ev) => alive() && setEvents((p) => [...p, ev])).done;
+      const src = await runToCompletion(() => startDiscover(SOURCE, LIVE_SEED, undefined, undefined, base),
+        (ev) => alive() && setEvents((p) => [...p, ev]), base).done;
       if (!alive()) return;
       setStory({ source: { run: src, capsule: null }, target: null });
       if (src.status !== "succeeded") throw new Error(`Discovery failed: ${src.events.at(-1)?.message ?? src.error}`);
       await pause(LIVE_DWELL_MS); if (!alive()) return;
       setScene(1);
-      const capsule = await publishSkill(src.run_id); if (!alive()) return;
+      const capsule = await publishSkill(src.run_id, base); if (!alive()) return;
       setStory({ source: { run: src, capsule }, target: null });
       await pause(LIVE_DWELL_MS); if (!alive()) return;
       setScene(2);
       await pause(LIVE_DWELL_MS); if (!alive()) return;
       setScene(3); setEvents([]);
-      const tgt = await runToCompletion(() => startTransfer(capsule.skill_id, TARGET, null, "offline"),
-        (ev) => alive() && setEvents((p) => [...p, ev])).done;
+      const tgt = await runToCompletion(() => startTransfer(capsule.skill_id, TARGET, null, "offline", undefined, undefined, base),
+        (ev) => alive() && setEvents((p) => [...p, ev]), base).done;
       if (!alive()) return;
       setStory({ source: { run: src, capsule }, target: { run: tgt, capsule: null } });
       if (tgt.status !== "succeeded") throw new Error(`Transfer failed: ${tgt.events.at(-1)?.message ?? tgt.error}`);
       await pause(LIVE_DWELL_MS); if (!alive()) return;
       setScene(4);
-      const adapted = await publishSkill(tgt.run_id); if (!alive()) return;
+      const adapted = await publishSkill(tgt.run_id, base); if (!alive()) return;
       setStory({ source: { run: src, capsule }, target: { run: tgt, capsule: adapted } });
     } catch (e) {
       if (alive()) setError((e as Error).message);
     } finally {
       if (alive()) { setBusy(false); setPlaying(false); }
     }
-  }, []);
+  }, [base]);
 
   const switchMode = (m: Mode) => {
     runId.current++;
@@ -108,9 +137,9 @@ export function PresentationMode() {
   };
 
   const togglePlay = useCallback(() => {
-    if (mode === "live") { if (!busy) void playLive(); return; }
+    if (mode === "live") { if (!busy && canRun) void playLive(); return; }
     setPlaying((p) => { if (!p && scene >= SCENES.length - 1) setScene(0); return !p; });
-  }, [mode, busy, playLive, scene]);
+  }, [mode, busy, canRun, playLive, scene]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -133,6 +162,7 @@ export function PresentationMode() {
         <Link href="/" className="font-semibold" title="Exit presentation"><Logo /></Link>
         <span className="hidden text-sm text-ink-3 md:inline">Simulation-verified experience sharing across robot bodies</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {mode === "live" && onEngine && <EngineBadge />}
           {mode === "live" ? <Badge tone="accent">● LIVE · MuJoCo now</Badge>
             : <Badge>REPLAY · recorded {recordedAt ? fmtDateTime(recordedAt) : "—"}</Badge>}
           <div className="flex rounded-lg border border-line p-0.5 text-sm" role="tablist">
@@ -143,7 +173,7 @@ export function PresentationMode() {
               </button>
             ))}
           </div>
-          <button onClick={togglePlay} disabled={mode === "live" && busy}
+          <button onClick={togglePlay} disabled={mode === "live" && (busy || !canRun)}
             className="rounded-lg border border-accent-dim bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent hover:bg-accent/25 disabled:opacity-50">
             {mode === "live" ? (busy ? "Running…" : "▶ Play live demo") : playing ? "❚❚ Pause" : "▶ Play"}
           </button>
@@ -161,6 +191,12 @@ export function PresentationMode() {
       </nav>
 
       {error && <div className="mb-4"><ErrorNote message={error} /></div>}
+      {noEngine && (
+        <p role="status" className="mb-4 text-sm text-ink-2">
+          Live runs need the Nimbotics engine on your computer: <Link href="/engine" className="text-accent hover:underline">start the engine</Link>.
+          This page finds it by itself.
+        </p>
+      )}
 
       <main className="flex-1">
         {scene === 0 && (

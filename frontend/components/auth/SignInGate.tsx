@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { authHref, useAuth } from "@/lib/auth";
+import { useOnEngine } from "@/lib/backend";
 import { Loading } from "../ui";
 
 interface SignInGateProps {
@@ -14,7 +15,7 @@ interface SignInGateProps {
 }
 
 /**
- * Shows the page only to visitors who may act: signed in, or on a server where sign-in is off. Everyone else gets
+ * Shows the page only to visitors who may act: signed in, on a server where sign-in is off, or on their own engine. Everyone else gets
  * one card that sends them to sign in or create an account, and back here afterwards. Callers sit under <Suspense>.
  */
 export function SignInGate({ title, points, children }: SignInGateProps) {
@@ -22,6 +23,9 @@ export function SignInGate({ title, points, children }: SignInGateProps) {
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const here = `${pathname}${query ? `?${query}` : ""}`;
+  // The visitor's own engine needs no account on the site (D105).
+  const onEngine = useOnEngine();
+  if (onEngine) return <>{children}</>;
   if (!config) return <Loading label="Checking sign-in…" />;
   if (canAct) return <>{children}</>;
   return (

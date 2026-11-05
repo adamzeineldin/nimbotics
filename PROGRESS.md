@@ -660,14 +660,27 @@ Plan in DECISIONS.md D105.
 - ✅ `lib/backend.tsx`: a context for the backend a part of the page uses (default: the site), read by `useApi`,
   `useRunStream`, `useLiveFrame` and the new `useApiUrl`; the API helpers that start work take an optional base.
 - ✅ The Lab: with no engine it shows the start steps and keeps looking every 4 s; once the engine answers it switches
-  without a reload, shows "on your computer", needs no site sign-in, hides "+ Add a robot" (the site's fleet), and
+  without a reload, shows "on your computer", needs no site sign-in, and
   says "Saved on this computer" instead of "Saved to the Library". New `/engine` page.
 - ✅ Checked in the browser against a `library`-mode site (:8002, copy of the demo registry) and an engine (:7860):
   start steps shown → engine started → Lab switched by itself → scout matched "Reach under a low beam" to
   `wall_roof_v1` → the UR5e learned it on the engine (near side, 12 cm clear, 0.8 mm off target, 0 contacts),
   with snapshot, tries and video all served by the engine. The Library page kept reading the site.
-- ⬜ Robots, Transfer, Real data and Evaluation pages still start runs on the site; on a `library` site they get the
-  501 pointing to the engine. Move them onto the engine the same way.
-- ⬜ An e2e test with a `library` site and an engine. Safari's handling of http://localhost from an https page is
-  untested.
 - ⬜ The Lab's librarian check sees only the engine's own skills until slice 3 pulls public skills from the Library.
+
+## Library / engine split, slice 2b: everything else that simulates ✅ (2026-11-05, branch only, not deployed)
+Plan in DECISIONS.md D106. Correction to the first slice 2 note: `/robots`, `/transfer`, `/real` and `/evaluation` are only
+redirects into the Library and the Lab. What really started work outside the Lab is below.
+- ✅ Adding a catalog arm or uploading a robot in the Library goes to the engine on a `library` site, and says the robot
+  is on your computer, with a link to the Lab. The Lab's "+ Add a robot" is back.
+- ✅ A robot page's motion check starts from "Run on my computer" on a `library` site. `/present` Run live runs on the engine.
+- ✅ Fixed: slice 2 contacted the engine on every Lab visit, even on a site that simulates, which could show visitors a
+  browser permission prompt. The engine is now contacted only when the site cannot simulate and the visitor asked for
+  work. Browsing the Library and opening `/present` never contact it (tested on both kinds of site).
+- ✅ `make engine` starts the engine without needing the editable install. On this Mac `.pth` files in the venv carry the
+  macOS `hidden` flag and Python 3.13 skips them, so the `nimbotics-engine` script fails with "No module named 'app'".
+- ✅ `make e2e-split`: 9 browser tests on a `library` site with sign-in on, a real engine and the website.
+- ✅ `make e2e` 21 passed. `make test` 448 passed, 1 skipped. `make smoke` all PASS. `npm test` 6 passed. Lint clean.
+- ⬜ A motion check for a robot the engine lacks gets the engine's 404/409 message; slice 3 brings Library robots over.
+- ⬜ Safari's handling of http://localhost from an https page is untested.
+- ⬜ `POST /api/benchmarks` and `POST /api/real-data/replays` have no button in the website, so nothing moved for them.

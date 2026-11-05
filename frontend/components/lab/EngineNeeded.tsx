@@ -9,7 +9,7 @@ const REPO_URL = "https://github.com/adamzeineldin/agentnet.git";
 export const ENGINE_STEPS: { what: string; command: string }[] = [
   { what: "Get the code (needs git and Python 3.11 or newer)", command: `git clone ${REPO_URL} && cd agentnet` },
   { what: "Install the engine and the robot models (a few minutes, once)", command: "make backend-deps models PYTHON=python3" },
-  { what: "Start it, and leave it running while you use the Lab", command: "backend/.venv/bin/nimbotics-engine" },
+  { what: "Start it, and leave it running while you use the Lab", command: "make engine" },
 ];
 
 export function EngineSteps() {
@@ -46,6 +46,22 @@ export function EngineNeeded({ onRecheck }: { onRecheck: () => void }) {
         <Link href="/engine" className="text-xs text-accent hover:underline">More about the engine →</Link>
       </div>
     </section>
+  );
+}
+
+/** The same, in a small space: work asked for inside another page, such as adding a robot in the Library. */
+export function EngineNeededNote({ onRecheck }: { onRecheck: () => void }) {
+  return (
+    <div role="status" className="soft-card space-y-2 p-5 text-sm">
+      <p>
+        This runs in the Nimbotics engine on your computer, and none is running yet at{" "}
+        <span className="font-mono text-xs">{ENGINE_BASE}</span>.
+      </p>
+      <p className="flex flex-wrap items-center gap-3 text-xs">
+        <Link href="/engine" className="text-accent hover:underline">How to start the engine →</Link>
+        <button type="button" onClick={onRecheck} className="text-ink-3 hover:underline">Check again</button>
+      </p>
+    </div>
   );
 }
 

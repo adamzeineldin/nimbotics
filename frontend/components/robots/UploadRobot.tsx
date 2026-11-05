@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ApiError, uploadRobot } from "@/lib/api";
+import { useBase, useOnEngine } from "@/lib/backend";
 import type { ArmOption, UploadResult } from "@/lib/types";
 import { ActButton } from "../auth/SignIn";
 import { Disclosure, ErrorNote } from "../ui";
@@ -27,6 +28,8 @@ function limbName(tool: string): string {
  * with no usable arm (or one the uploader only wants to keep) is stored as a model only.
  */
 export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void }) {
+  const base = useBase();
+  const onEngine = useOnEngine();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
@@ -51,7 +54,7 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
     try {
       const res = await uploadRobot(file, name.trim() || file.name.replace(/\.[^.]+$/, "").slice(0, 40), {
         tool: choice.tool ?? (tool.trim() || undefined), modelOnly: choice.modelOnly,
-      });
+      }, base);
       setResult(res);
       onAdded(res.robot?.robot_id ?? res.model?.robot_id ?? "");
     } catch (e: unknown) {
@@ -128,11 +131,11 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
         <div className="rounded-xl border border-good/40 bg-panel px-4 py-3 text-sm" aria-live="polite">
           {result.robot && (
             <p className="text-good">✓ The {result.robot.short_name} ({result.robot.dof} joints, reaches {result.robot.max_reach_m.toFixed(2)} m)
-              is in the fleet. Pick it in the Lab.</p>
+              {onEngine ? "is on your computer" : "is in the fleet"}. Pick it in the Lab.</p>
           )}
           {result.model && (
-            <p className="text-good">✓ Stored the {result.model.name} ({result.model.joints} joints) as a model only. It is in the
-              Library but cannot run tasks.</p>
+            <p className="text-good">✓ Stored the {result.model.name} ({result.model.joints} joints) as a model only. It is{" "}
+              {onEngine ? "on your computer" : "in the Library"} but cannot run tasks.</p>
           )}
           <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-ink-2">
             {result.notes.map((n) => <li key={n}>{n}</li>)}

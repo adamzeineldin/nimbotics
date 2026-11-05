@@ -3,7 +3,7 @@ PYTHON ?= python3.13
 DEMO_ENV := NIMBOTICS_DB_PATH=$(CURDIR)/backend/app/data/demo/nimbotics.db NIMBOTICS_ARTIFACT_DIR=$(CURDIR)/backend/app/data/demo/artifacts \
 	DATABASE_URL= NIMBOTICS_S3_BUCKET=
 
-.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark e2e demo-seed demo demo-check lint build ursim-up ursim-down
+.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down
 
 setup: backend-deps models frontend-deps ## one-time install
 
@@ -38,6 +38,12 @@ benchmark:
 
 e2e:
 	cd frontend && npx playwright install chromium && npx playwright test
+
+engine: ## the local simulation engine for the hosted site, on 127.0.0.1:7860 (D104)
+	cd backend && .venv/bin/python -m app.engine_cli
+
+e2e-split: ## the Lab on a real engine beside a library-mode site
+	cd frontend && npx playwright install chromium && npx playwright test -c playwright.split.config.ts
 
 demo-seed: ## clean registry with real recorded runs for the video
 	cd backend && $(DEMO_ENV) .venv/bin/python scripts/seed_demo.py --reset

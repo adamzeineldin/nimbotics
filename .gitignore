@@ -35,6 +35,8 @@ frontend/.next-split/
 frontend/test-results/
 frontend/playwright-report/
 .e2e-data/
+.e2e-split-data/
+.e2e-split-engine/
 backend/app/data/uploads/
 
 # demo video intermediates (rebuilt by demo_video/build.py)

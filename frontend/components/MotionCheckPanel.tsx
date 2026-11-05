@@ -2,13 +2,40 @@
 
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, startMotionCheck, subscribeRun } from "@/lib/api";
-import type { RunEvent, RunRecord } from "@/lib/types";
+import { useBase } from "@/lib/backend";
+import type { Health, RunEvent, RunRecord } from "@/lib/types";
+import { useApi } from "@/lib/useApi";
+import { siteSimulates } from "@/lib/workspacePick";
+import { WorkspaceGate } from "./lab/WorkspaceGate";
 import { EventLog, RunEvidence } from "./RunEvidence";
 import { ErrorNote, Panel } from "./ui";
+
+/**
+ * The motion check where simulation runs. On a site that simulates it is just there; on the Library it starts with a
+ * button, because this sits on every robot's page and looking at a robot must not reach for the engine (D106).
+ */
+export function LiveMotionCheck({ robotId, robotName }: { robotId: string; robotName: string }) {
+  const site = useApi<Health>("/api/health");
+  const [asked, setAsked] = useState(false);
+  if (site.loading) return null;
+  if (siteSimulates(site.data)) return <MotionCheckPanel robotId={robotId} robotName={robotName} />;
+  if (asked) return <WorkspaceGate compact><MotionCheckPanel robotId={robotId} robotName={robotName} /></WorkspaceGate>;
+  return (
+    <Panel title="Live motion check" right={
+      <button type="button" onClick={() => setAsked(true)}
+        className="border border-accent-dim bg-accent/15 px-3 py-1.5 text-sm font-medium text-accent transition-colors hover:bg-accent/25">
+        Run on my computer
+      </button>
+    }>
+      <p className="text-xs text-ink-3">Runs in the Nimbotics engine on your computer, on the {robotName} there.</p>
+    </Panel>
+  );
+}
 
 export function MotionCheckPanel({ robotId, robotName, onFinished }: {
   robotId: string; robotName: string; onFinished?: () => void;
 }) {
+  const base = useBase();
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [run, setRun] = useState<RunRecord | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,13 +50,13 @@ export function MotionCheckPanel({ robotId, robotName, onFinished }: {
     setRun(null);
     setEvents([]);
     try {
-      const queued = await startMotionCheck(robotId);
+      const queued = await startMotionCheck(robotId, undefined, base);
       unsubscribe.current = subscribeRun(
         queued.run_id,
         (ev) => setEvents((prev) => [...prev, ev]),
         async () => {
           try {
-            setRun(await apiFetch<RunRecord>(`/api/runs/${queued.run_id}`));
+            setRun(await apiFetch<RunRecord>(`/api/runs/${queued.run_id}`, undefined, base));
             onFinished?.();
           } catch (e) {
             setError((e as Error).message);
@@ -37,6 +64,7 @@ export function MotionCheckPanel({ robotId, robotName, onFinished }: {
             setBusy(false);
           }
         },
+        base,
       );
     } catch (e) {
       setError((e as Error).message);

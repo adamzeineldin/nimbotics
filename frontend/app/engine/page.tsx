@@ -32,6 +32,7 @@ export default function Page() {
       <Section title="What it does and does not do">
         <ul className="list-disc space-y-1 pl-5">
           <li>It listens only on your own computer (127.0.0.1, port 7860). Other machines cannot reach it.</li>
+          <li>Robots you add or upload while it runs go to the engine, not to the Library.</li>
           <li>It keeps its runs, videos and robots in a <span className="font-mono text-sm">.nimbotics</span> folder
             in your home folder, and never writes to this site&apos;s database.</li>
           <li>It needs no account. Pages from this site may call it; other websites may not.</li>

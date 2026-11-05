@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { API_BASE, ENGINE_BASE, apiUrl } from "./api";
-import { pickWorkspace, type HealthLike, type Workspace } from "./workspacePick";
+import { pickWorkspace, siteSimulates, type HealthLike, type Workspace } from "./workspacePick";
 
 /** The backend a part of the page talks to: the site unless an <BackendProvider> says otherwise (D105). */
 const BackendContext = createContext<string>(API_BASE);
@@ -44,28 +44,33 @@ export interface WorkspaceState {
   recheck: () => void;
 }
 
-/** Where the Lab runs: the site, the engine on this computer, or nowhere yet (checked again every few seconds). */
-export function useWorkspace(): WorkspaceState {
+/**
+ * Where work runs: the site, the engine on this computer, or nowhere yet (checked again every few seconds). The
+ * engine is contacted only when the site cannot simulate and `enabled` says the visitor asked for work: browsers may
+ * ask permission before a website reaches localhost, so nobody who is only browsing should ever see that question.
+ */
+export function useWorkspace(enabled = true): WorkspaceState {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [tick, setTick] = useState(0);
   const recheck = useCallback(() => setTick((t) => t + 1), []);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-    const site = health(API_BASE);
-    const engine = ENGINE_BASE === API_BASE ? site : health(ENGINE_BASE);
-    void Promise.all([site, engine]).then(([s, e]) => {
-      if (!cancelled) setWorkspace(pickWorkspace(s, e, API_BASE, ENGINE_BASE));
-    });
+    void (async () => {
+      const site = await health(API_BASE);
+      const engine = siteSimulates(site) ? null : await health(ENGINE_BASE);
+      if (!cancelled) setWorkspace(pickWorkspace(site, engine, API_BASE, ENGINE_BASE));
+    })();
     return () => { cancelled = true; };
-  }, [tick]);
+  }, [tick, enabled]);
 
   // Keep looking while nothing can run, so starting the engine is enough: no reload needed.
   useEffect(() => {
-    if (workspace?.kind !== "none") return;
+    if (!enabled || workspace?.kind !== "none") return;
     const id = setTimeout(recheck, RECHECK_MS);
     return () => clearTimeout(id);
-  }, [workspace, recheck]);
+  }, [enabled, workspace, recheck]);
 
   return { workspace, recheck };
 }

@@ -4,7 +4,7 @@ import { useApiUrl } from "@/lib/backend";
 import { fmtDateTime, shortHash } from "@/lib/format";
 import type { RobotPassport } from "@/lib/types";
 import { JointLimits } from "./JointLimits";
-import { MotionCheckPanel } from "./MotionCheckPanel";
+import { LiveMotionCheck } from "./MotionCheckPanel";
 import { WorkspacePlot } from "./WorkspacePlot";
 import { Badge, Panel, ProvenanceTag } from "./ui";
 
@@ -53,7 +53,7 @@ export function PassportView({ passport: p }: { passport: RobotPassport }) {
         </Panel>
       </div>
       <div className="min-w-0 space-y-4">
-        <MotionCheckPanel robotId={p.robot_id} robotName={p.short_name} />
+        <LiveMotionCheck robotId={p.robot_id} robotName={p.short_name} />
         <Panel title="Sampled workspace" right={<ProvenanceTag p={prov.workspace} />}>
           <WorkspacePlot workspace={p.workspace} label={p.short_name} />
           <p className="mt-2 text-[11px] text-ink-3">{p.workspace.method}. Reach measured as {p.workspace.reach_reference}.</p>

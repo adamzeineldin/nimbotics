@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { checkLearning, startDiscover, startImprove, startTransfer } from "@/lib/api";
-import { BackendProvider, useBase, useOnEngine, useWorkspace } from "@/lib/backend";
+import { useBase, useOnEngine } from "@/lib/backend";
 import { randomLayout, type TaskTypeInfo } from "@/lib/tasks";
 import type { LearningCheck, RobotSummary, SkillMetrics } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -11,11 +11,12 @@ import { useRunStream } from "@/lib/useRunStream";
 import { SignInGate } from "../auth/SignInGate";
 import { ErrorNote, Loading } from "../ui";
 import { Decision, type DecisionActions } from "./Decision";
-import { EngineBadge, EngineNeeded } from "./EngineNeeded";
+import { EngineBadge } from "./EngineNeeded";
 import { useLabQuery } from "./labQuery";
 import { RobotMenu } from "./RobotMenu";
 import { RunPanel, type Activity } from "./RunPanel";
 import { TaskPicker } from "./TaskPicker";
+import { WorkspaceGate } from "./WorkspaceGate";
 
 const DEFAULT_ROBOT = "ur5e_01";
 const GATE_POINTS = ["See what a robot already knows", "Adapt another robot's skill, or learn a new one", "Save verified skills to the shared Library"];
@@ -26,16 +27,12 @@ const GATE_POINTS = ["See what a robot already knows", "Adapt another robot's sk
  * account. With neither, it explains how to start the engine and picks it up as soon as it answers.
  */
 export function Lab() {
-  const { workspace, recheck } = useWorkspace();
-  if (!workspace) return <Loading label="Finding where the Lab can run…" />;
-  if (workspace.kind === "none") return <EngineNeeded onRecheck={recheck} />;
-  if (workspace.kind === "engine") {
-    return <BackendProvider base={workspace.base}><LabBody /></BackendProvider>;
-  }
   return (
-    <SignInGate title="The Lab is where robots learn" points={GATE_POINTS}>
-      <LabBody />
-    </SignInGate>
+    <WorkspaceGate>
+      <SignInGate title="The Lab is where robots learn" points={GATE_POINTS}>
+        <LabBody />
+      </SignInGate>
+    </WorkspaceGate>
   );
 }
 
@@ -129,7 +126,7 @@ function Workbench({ robots, tasks, tasksError, reloadTasks }: {
         <TaskPicker robotId={robotId} robotName={robot.short_name} disabled={stream.busy}
           robotMenu={<RobotMenu label="Robot" value={robotId} disabled={stream.busy} onPick={(id) => choose({ robot: id, from: null })}
             options={robots.map((r) => ({ id: r.robot_id, robot: r, label: r.short_name, detail: `${r.dof} joints` }))}
-            footer={onEngine ? undefined : <Link href="/library?view=robots" className="text-accent hover:underline">+ Add a robot</Link>} />}
+            footer={<Link href="/library?view=robots" className="text-accent hover:underline">+ Add a robot</Link>} />}
           onPick={(f) => choose({ task: f, from: null })}
           onDesigned={(f) => { reloadTasks(); choose({ task: f, from: null }); }} />
       )}

@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import re
+import socket
+import subprocess
+import sys
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -26,8 +32,6 @@ def test_only_library_mode_does_not_simulate():
 
 
 def test_cors_regex_opens_the_site_only_to_an_engine():
-    import re
-
     engine = re.compile(cors_origin_regex("engine", None, SITE))
     full = re.compile(cors_origin_regex("full", None, SITE))
     assert engine.fullmatch(SITE) and engine.fullmatch("http://localhost:3000")
@@ -110,3 +114,25 @@ def test_engine_env_keeps_everything_on_this_computer(tmp_path: Path):
     assert env["NIMBOTICS_UPLOAD_DIR"] == str(tmp_path / "uploads")
     # The user's own model key is theirs to use; the engine leaves it alone.
     assert "MODEL_API_KEY" not in env
+
+
+def test_make_engine_command_starts_an_engine_that_answers(tmp_path: Path):
+    """`make engine` runs this. It must not need the editable install: some Macs hide its .pth file, and Python skips it."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    engine = subprocess.Popen([sys.executable, "-m", "app.engine_cli", "--port", str(port), "--home", str(tmp_path)],
+                              cwd=Path(__file__).resolve().parents[1], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.time() + 90
+        while time.time() < deadline and engine.poll() is None:
+            try:
+                assert httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=2).json()["mode"] == "engine"
+                assert (tmp_path / "nimbotics.db").exists()
+                return
+            except httpx.TransportError:
+                time.sleep(0.5)
+        raise AssertionError(f"engine did not start: exit {engine.poll()}")
+    finally:
+        engine.terminate()
+        engine.wait(timeout=30)
