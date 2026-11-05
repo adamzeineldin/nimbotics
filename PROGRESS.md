@@ -685,7 +685,7 @@ redirects into the Library and the Lab. What really started work outside the Lab
 - ⬜ Safari's handling of http://localhost from an https page is untested.
 - ⬜ `POST /api/benchmarks` and `POST /api/real-data/replays` have no button in the website, so nothing moved for them.
 
-## Link previews for X and other sites 🟡 (2026-11-05, not deployed)
+## Link previews for X and other sites ✅ (2026-11-05, live)
 - ✅ Open Graph and X card tags in `app/layout.tsx`, with `app/opengraph-image.png` (1200x630, 219 KB) captured from the
   real landing hero by `scripts/og-image.mjs`. The arm in it is the site's decorative illustration, not simulation evidence.
 - ✅ Checked on the static export production uses: tags are in the `<head>` of `/` and `/engine`, and the image returns
@@ -693,7 +693,11 @@ redirects into the Library and the Lab. What really started work outside the Lab
 - 🟡 `make test` could not be run clean: another session's uncommitted backend work was in this checkout. Without
   `tests/test_library_link.py`: 428 passed, 20 failed, 19 of them `read_body` undefined in that session's `api/robots.py`.
   The four failing test files pass on a clean copy of the last commit (53 passed, 1 skipped). This change has no backend code.
-- ⬜ Not seen on X or any other site yet, because nimbotics.net does not have this change.
+- ✅ Deployed on request ahead of 2026-11-10, the card only: local branch `deploy/preview-card` (`84f6b28`) is the commit the
+  site ran (`5700a1e`, 0 files different on the server) plus these 4 files, so the split did not ship (`/engine` is still 404).
+  Live checks: Twitterbot, facebookexternalhit and LinkedInBot get the tags; the image is byte-identical to the repo's;
+  `/api/health`, `/api/skills` and `/lab` return 200, `www` 308. Old image kept as `nimbotics-cloud:rollback-5700a1e`.
+- ⬜ Not yet seen rendered inside X or another site's own preview; only what their crawlers would fetch was checked.
 
 ## Library / engine split, slice 3: the engine and the Library talk ✅ (2026-11-05, branch only, not deployed)
 Plan in DECISIONS.md D107.
