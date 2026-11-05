@@ -697,7 +697,11 @@ redirects into the Library and the Lab. What really started work outside the Lab
   site ran (`5700a1e`, 0 files different on the server) plus these 4 files, so the split did not ship (`/engine` is still 404).
   Live checks: Twitterbot, facebookexternalhit and LinkedInBot get the tags; the image is byte-identical to the repo's;
   `/api/health`, `/api/skills` and `/lab` return 200, `www` 308. Old image kept as `nimbotics-cloud:rollback-5700a1e`.
-- ⬜ Not yet seen rendered inside X or another site's own preview; only what their crawlers would fetch was checked.
+- ✅ The card shows in iMessage. It did not show on X, which led to two fixes, deployed as `eb9fe24` on `deploy/preview-card`
+  (full backend suite on that commit: 445 passed, 1 skipped): `/robots.txt` was the export's data for the `/robots` page, now
+  a real robots file, and pages answered HEAD with 405, now 200. Whether these were the cause of X's missing card is unproven.
+- ⬜ Cloudflare still serves its cached copy of the old `/robots.txt`; the server itself returns the new one.
+- ⬜ Not yet seen on X. X may also remember the plain address, so test with a fresh one such as `https://nimbotics.net/?card=2`.
 
 ## Library / engine split, slice 3: the engine and the Library talk ✅ (2026-11-05, branch only, not deployed)
 Plan in DECISIONS.md D107.
@@ -724,6 +728,6 @@ Plan in DECISIONS.md D107.
   `library` site cannot compute passports, so it refuses skills on arms it does not list.
 - ⬜ Disconnect in the Lab makes this computer forget its token; the token stays valid on the Library until it is revoked on
   `/engine`. The secret is gone from this computer either way.
-- ⬜ Slice 4: a verifier that re-runs shared skills, uploaded robots between engine and Library (needs a safety review of
+- ⬜ Slice 4: uploaded robots between engine and Library (needs a safety review of
   loading strangers' model files), designed task types, optional URSim, packaging, and moving the Library to a free host.
 - ⬜ Safari's handling of http://localhost from an https page is untested.
