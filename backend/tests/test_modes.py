@@ -66,7 +66,7 @@ def test_library_still_serves_reads(library_client):
 
 @pytest.fixture(scope="module")
 def engine_client():
-    with TestClient(create_app(mode="engine", site_origin=SITE)) as c:
+    with TestClient(create_app(mode="engine", site_origin=SITE), base_url="http://localhost") as c:
         yield c
 
 

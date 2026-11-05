@@ -7,18 +7,21 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api import (
-    auth, benchmarks, blog, controller, demo, health, library, password_auth, real_data, robots, runs, sharing, skills,
-    tasks, transfers,
+    auth, benchmarks, blog, controller, demo, health, imports, library, link, password_auth, real_data, robots, runs,
+    sharing, skills, tasks, tokens, transfers,
 )
 from app.artifact_files import ArtifactFiles
 from app.canonical_host import WwwRedirect
-from app.config import ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, MODE, PUBLIC_URL, SITE_ORIGIN, WEB_DIR
-from app.modes import Mode, cors_origin_regex, parse_mode, simulates
+from app.config import ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, LIBRARY_URL, MODE, PUBLIC_URL, SITE_ORIGIN, WEB_DIR
+from app.modes import ENGINE_HOSTS, EngineOriginGuard, Mode, cors_origin_regex, parse_mode, simulates
 from app.services import storage
+from app.services.library_link import new_client
 from app.services.fleet import ensure_passports, fleet_ids
 from app.services.model_store import ensure_catalog_models
 from app.services.robot_catalog import ROBOTS
@@ -59,19 +62,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(
     web_dir: Path | None = WEB_DIR, public_url: str | None = PUBLIC_URL, mode: str | None = MODE,
-    site_origin: str = SITE_ORIGIN,
+    site_origin: str = SITE_ORIGIN, library_client: httpx.Client | None = None,
 ) -> FastAPI:
     server_mode: Mode = parse_mode(mode)
     app = FastAPI(title="Nimbotics", version="0.1.0", lifespan=lifespan)
     app.state.mode = server_mode
     if public_url:
         app.add_middleware(WwwRedirect, public_url=public_url)
+    origins = cors_origin_regex(server_mode, CORS_ORIGIN_REGEX, site_origin)
     app.add_middleware(
-        CORSMiddleware, allow_origin_regex=cors_origin_regex(server_mode, CORS_ORIGIN_REGEX, site_origin),
+        CORSMiddleware, allow_origin_regex=origins,
         allow_methods=["*"], allow_headers=["*"], allow_credentials=True,
         # Chrome asks before a public page may call http://localhost; only an engine says yes.
         allow_private_network=server_mode == "engine",
     )
+    if server_mode == "engine":
+        app.state.library_client = library_client or new_client(LIBRARY_URL)
+        app.add_middleware(EngineOriginGuard, allow_origin_regex=origins)
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=ENGINE_HOSTS)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(password_auth.router)
@@ -87,6 +95,12 @@ def create_app(
     app.include_router(tasks.router)
     app.include_router(blog.router)
     app.include_router(sharing.router)
+    # An engine calls the Library; the Library (and a full server) takes what engines share (D107).
+    if server_mode == "engine":
+        app.include_router(link.router)
+    else:
+        app.include_router(tokens.router)
+        app.include_router(imports.router)
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/artifacts", ArtifactFiles(directory=ARTIFACT_DIR), name="artifacts")
     if web_dir is not None:

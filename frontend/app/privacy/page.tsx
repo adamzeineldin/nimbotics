@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export const metadata = { title: "Privacy · Nimbotics" };
 
 const CONTACT = "azeineld1@gmail.com";
-const UPDATED = "November 4, 2026";
+const UPDATED = "November 5, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -47,6 +47,15 @@ export default function Page() {
           time.</p>
         <p>If you describe a task in the Lab, that text may be sent to Meta&apos;s Muse Spark model to suggest or design
           a task. It is sent without your name or email.</p>
+      </Section>
+
+      <Section title="The engine on your computer">
+        <p>The Nimbotics engine keeps its runs, videos and robots on your own computer. Nothing it makes reaches this
+          site until you press Share to the Library. What you share is stored here and stays private to you until you
+          make it public.</p>
+        <p>If you connect a computer to your account, we store a name for that connection, when it was last used and a
+          scrambled (hashed) form of its key, never the key itself. The key stays in a file on your computer. You can
+          disconnect a computer at any time on the <Link href="/engine" className="text-accent hover:underline">engine page</Link>.</p>
       </Section>
 
       <Section title="Sharing and deletion">

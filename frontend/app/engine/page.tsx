@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ConnectedComputers } from "@/components/ConnectedComputers";
 import { EngineSteps } from "@/components/lab/EngineNeeded";
 
 export const metadata = { title: "The engine · Nimbotics" };
@@ -38,8 +39,13 @@ export default function Page() {
           <li>It needs no account. Pages from this site may call it; other websites may not.</li>
           <li>Planning uses the offline planner unless you give the engine your own model key
             (<span className="font-mono text-sm">MODEL_API_KEY</span>).</li>
-          <li>Results are simulation-verified on your computer. Sharing them to the Library is not available yet.</li>
+          <li>Opening the Lab copies public skills from the Library. It does not copy other people&apos;s uploaded robots.</li>
+          <li>Nothing leaves your computer until you press Share to the Library, and then it stays private until you make it public.</li>
+          <li>Shared results say they were simulation-verified on your computer, because the Library does not run them again.</li>
         </ul>
+      </Section>
+      <Section title="Connected computers">
+        <ConnectedComputers />
       </Section>
       <Section title="If the Lab cannot find it">
         <p>

@@ -12,6 +12,39 @@ export interface Health {
   capabilities?: { simulate: boolean };
 }
 
+/** Where a run or skill was simulated. "publisher_computer" was not re-run by Nimbotics (DECISIONS.md D107). */
+export type ComputedOn = "this_server" | "publisher_computer";
+
+export interface LinkStatus {
+  connected: boolean;
+  user_name: string | null;
+  library_url: string;
+}
+
+export interface PullResult {
+  library_url: string;
+  skills_added: number;
+  runs_added: number;
+  robots_added: string[];
+  skipped: { skill_id: string; reason: string }[];
+}
+
+export interface ShareResult {
+  library_url: string;
+  shared: string[];
+}
+
+export interface ApiToken {
+  token_id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface NewToken extends ApiToken {
+  token: string;
+}
+
 export interface RobotSummary {
   robot_id: string;
   display_name: string;
@@ -126,6 +159,7 @@ export interface RunEvent {
 }
 
 export interface RunRecord {
+  computed_on?: ComputedOn;
   run_id: string;
   run_type: "motion_check" | "discover" | "transfer" | "benchmark" | "real_replay";
   status: RunStatus;
@@ -194,6 +228,9 @@ export interface CandidateSummary {
 }
 
 export interface ExperienceCapsule {
+  computed_on?: ComputedOn;
+  pulled_from?: string | null;
+  shared_at?: string | null;
   schema_version: string;
   skill_id: string;
   version: number;

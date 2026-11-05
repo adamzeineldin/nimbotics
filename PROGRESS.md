@@ -694,3 +694,32 @@ redirects into the Library and the Lab. What really started work outside the Lab
   `tests/test_library_link.py`: 428 passed, 20 failed, 19 of them `read_body` undefined in that session's `api/robots.py`.
   The four failing test files pass on a clean copy of the last commit (53 passed, 1 skipped). This change has no backend code.
 - ⬜ Not seen on X or any other site yet, because nimbotics.net does not have this change.
+
+## Library / engine split, slice 3: the engine and the Library talk ✅ (2026-11-05, branch only, not deployed)
+Plan in DECISIONS.md D107.
+- ✅ Personal tokens: 32 random bytes, only the SHA-256 stored, shown once, 10 per person, revocable on `/engine`.
+  "Connect to my account" in the Lab hands one to the engine in one click; it sits in a 0600 file and no endpoint returns it.
+- ✅ Pull: opening the Lab on an engine copies public skills and their runs. Run links become Library addresses, so no videos
+  are downloaded. Catalog arms join the fleet with passports computed on this computer. Reported, not copied: skills on
+  uploaded robots, task types this engine lacks, and skills from a different model of an arm.
+- ✅ Share: "Share to the Library" sends one zip, ancestors first. The Library checks the run and skill (succeeded, verified,
+  zero collisions, its own tolerance, agreeing with each other), the robot (catalog arm, in its fleet, same model hash),
+  ancestors, links, file type by name and first bytes (.mp4, .png), paths, sizes and a daily limit. It sets owner,
+  `started_by`, `computed_on` and private itself, whatever the zip says.
+- ✅ Everything from an engine shows "Simulation-verified on the publisher's computer · not re-run by Nimbotics", and such a
+  skill can never displace a public skill the Library computed.
+- ✅ Engine protection now that it holds a credential: Host must be localhost (DNS rebinding), other websites' state-changing
+  requests get 403, and the Library address must be https or on this computer.
+- ✅ `make test` 511 passed, 1 skipped (63 in the new `tests/test_library_link.py`, on real simulation runs). `make e2e` 21 passed.
+  `make e2e-split` 12 passed: real `library` site with sign-in on, real engine, real browser, from connect to public.
+  `make smoke` all PASS. `npm test` 7 passed. Lint clean.
+- ✅ Fixed along the way: the e2e seed once ran without its blanked settings because `A=1 cmd1 && cmd2` covers only cmd1. It wrote
+  one run and skill to the local dev registry (not cloud: `.env` has no cloud settings). Those were removed by exact id; the
+  seed now uses `export`, and the dev registry was checked unchanged afterwards.
+- ⬜ Add every catalog arm to the Library's fleet once, in `full` mode, before switching the site to `library` mode: a
+  `library` site cannot compute passports, so it refuses skills on arms it does not list.
+- ⬜ Disconnect in the Lab makes this computer forget its token; the token stays valid on the Library until it is revoked on
+  `/engine`. The secret is gone from this computer either way.
+- ⬜ Slice 4: a verifier that re-runs shared skills, uploaded robots between engine and Library (needs a safety review of
+  loading strangers' model files), designed task types, optional URSim, packaging, and moving the Library to a free host.
+- ⬜ Safari's handling of http://localhost from an https page is untested.

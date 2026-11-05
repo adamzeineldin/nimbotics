@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TypeVar
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.config import MAX_PENDING_JOBS, SESSION_SECRET
 from app.models.run import RunRecord
@@ -13,6 +13,7 @@ from app.models.user import User
 from app.modes import ENGINE_OFFLINE
 from app.services.auth import providers
 from app.services.auth.sessions import verify
+from app.services.auth.tokens import hash_token
 from app.services.fleet import fleet_ids, robot_visible
 from app.services.jobs import SimulationWorker
 from app.services.registry import Registry
@@ -66,6 +67,31 @@ def user_from_cookie(cookie: str | None, registry: Registry) -> User | None:
         return None
     payload = verify(cookie, SESSION_SECRET)
     return registry.get_user(payload["uid"]) if payload and isinstance(payload.get("uid"), str) else None
+
+
+def token_user(authorization: str | None = Header(default=None), registry: Registry = Depends(get_registry)) -> User:
+    """The owner of the personal token on this request (an engine calling the Library; DECISIONS.md D107)."""
+    scheme, _, token = (authorization or "").partition(" ")
+    user = registry.user_for_token(hash_token(token.strip())) if scheme.lower() == "bearer" and token.strip() else None
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This computer's connection is not valid; connect it again.")
+    return user
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    """The raw request body, refused while reading once it passes `limit` bytes."""
+    too_large = HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"Uploads are limited to {limit // 2**20} MB")
+    if int(request.headers.get("content-length") or 0) > limit:
+        raise too_large
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise too_large
+        chunks.append(chunk)
+    if not size:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The upload is empty")
+    return b"".join(chunks)
 
 
 def require_user(user: User | None = Depends(current_user)) -> User | None:

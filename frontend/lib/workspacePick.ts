@@ -23,6 +23,12 @@ export function isLoopbackBase(base: string): boolean {
   }
 }
 
+/** A link stored on a run: an address on `base`, or a full address already (a run copied from the Library, D107). */
+export function resolveUrl(path: string, base: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 function isEngine(health: HealthLike | null): boolean {
   return health?.mode === "engine" && health.capabilities?.simulate === true;
 }

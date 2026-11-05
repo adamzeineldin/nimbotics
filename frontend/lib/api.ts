@@ -1,8 +1,9 @@
 import type {
   BlogPost, BlogPostInput, DesignResult, ExecuteOn, ExperienceCapsule, LearningCheck, LibrarianMode, LibraryReport,
-  ReasoningMode,
+  LinkStatus, NewToken, PullResult, ReasoningMode, ShareResult,
   PublicUser, RobotSummary, RunEvent, RunRecord, ScoutPlan, SharedKind, UploadResult, Visibility, VisibilityPlan,
 } from "./types";
+import { resolveUrl } from "./workspacePick";
 
 // "localhost", not 127.0.0.1: the pages run on localhost:3000, and browsers only send the sign-in cookie
 // (SameSite=Lax) to an API on the same site; localhost and 127.0.0.1 count as different sites.
@@ -19,7 +20,7 @@ export class ApiError extends Error {
 
 /** `base` is the site unless a caller works with the engine (lib/backend.tsx). */
 export function apiUrl(path: string, base: string = API_BASE): string {
-  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+  return resolveUrl(path, base);
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit, base: string = API_BASE): Promise<T> {
@@ -43,6 +44,38 @@ export async function apiFetch<T>(path: string, init?: RequestInit, base: string
   }
   if (res.status === 204) return null as T;
   return res.json() as Promise<T>;
+}
+
+/** Copy public skills from the Library to the engine at `base` (DECISIONS.md D107). */
+export function pullLibrary(base: string): Promise<PullResult> {
+  return apiFetch<PullResult>("/api/link/pull", { method: "POST" }, base);
+}
+
+/** The site makes a token for the signed-in visitor and the page hands it to their engine; nobody copies a secret.
+ * If the engine does not take it, the token is revoked again so it cannot linger. */
+export async function connectEngine(base: string): Promise<LinkStatus> {
+  const made = await apiFetch<NewToken>("/api/tokens", {
+    method: "POST", body: JSON.stringify({ name: `Computer connected ${new Date().toLocaleDateString()}` }),
+  });
+  try {
+    return await apiFetch<LinkStatus>("/api/link/token", { method: "PUT", body: JSON.stringify({ token: made.token }) }, base);
+  } catch (e) {
+    await revokeToken(made.token_id).catch(() => null);
+    throw e;
+  }
+}
+
+/** The engine forgets its token. The token itself is revoked from the /engine page, which holds the visitor's sign-in. */
+export function disconnectEngine(base: string): Promise<null> {
+  return apiFetch<null>("/api/link/token", { method: "DELETE" }, base);
+}
+
+export function revokeToken(tokenId: string): Promise<null> {
+  return apiFetch<null>(`/api/tokens/${encodeURIComponent(tokenId)}`, { method: "DELETE" });
+}
+
+export function shareSkill(skillId: string, base: string): Promise<ShareResult> {
+  return apiFetch<ShareResult>("/api/link/share", { method: "POST", body: JSON.stringify({ skill_id: skillId }) }, base);
 }
 
 /** Add a catalog arm to the fleet (its passport is computed from the model first). */

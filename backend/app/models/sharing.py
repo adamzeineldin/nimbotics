@@ -12,6 +12,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Visibility = Literal["private", "public"]
+# Where a run or skill was simulated: on this server, or on a publisher's computer and not re-run here (D107).
+ComputedOn = Literal["this_server", "publisher_computer"]
 ItemKind = Literal["run", "skill", "robot"]
 
 

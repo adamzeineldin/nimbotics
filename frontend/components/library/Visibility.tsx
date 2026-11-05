@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ApiError, changeVisibility } from "@/lib/api";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import type { SharedKind, Visibility, VisibilityPlan } from "@/lib/types";
+import type { ComputedOn, SharedKind, Visibility, VisibilityPlan } from "@/lib/types";
 import { ErrorNote } from "../ui";
 
 /** "Shared by Ada · Nov 4": who made an item public and when. Nothing for private work or work from before accounts. */
@@ -14,6 +14,17 @@ export function SharedBy({ by, at, mine, className = "" }: {
   return (
     <span className={`text-xs text-ink-3 ${className}`} title={at ? `Made public ${fmtDateTime(at)}` : undefined}>
       Shared by {mine ? "you" : by}{at ? ` · ${fmtDate(at)}` : ""}
+    </span>
+  );
+}
+
+/** Says plainly when a result was simulated on someone's own computer and not re-run here (DECISIONS.md D107). */
+export function ComputedOnNote({ computedOn, className = "" }: { computedOn?: ComputedOn; className?: string }) {
+  if (computedOn !== "publisher_computer") return null;
+  return (
+    <span className={`text-xs text-ink-2 ${className}`}
+      title="The publisher ran this in the Nimbotics engine on their own computer. The Library checked the record but did not simulate it again.">
+      Simulation-verified on the publisher&apos;s computer · not re-run by Nimbotics
     </span>
   );
 }

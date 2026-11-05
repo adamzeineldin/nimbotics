@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.api.deps import (
-    get_job_worker, get_registry, mark, owner_of, require_fleet_robot, require_user, started_by, viewer_id,
+    get_job_worker, get_registry, mark, owner_of, read_body, require_fleet_robot, require_user, started_by, viewer_id,
 )
 from app.models.robot import CatalogEntry, RobotPassport, RobotSummary, StoredModel
 from app.models.run import MotionCheckRequest, RunRecord
@@ -72,20 +72,6 @@ class UploadResult(BaseModel):
     notes: list[str]
 
 
-async def _read_body(request: Request) -> bytes:
-    if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"Uploads are limited to {MAX_UPLOAD_BYTES // 2**20} MB")
-    chunks, size = [], 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > MAX_UPLOAD_BYTES:
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"Uploads are limited to {MAX_UPLOAD_BYTES // 2**20} MB")
-        chunks.append(chunk)
-    if not size:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The upload is empty")
-    return b"".join(chunks)
-
-
 @router.post("/upload", response_model=UploadResult, status_code=201)
 async def upload_robot(
     request: Request,
@@ -102,7 +88,7 @@ async def upload_robot(
     mode=arm runs tasks with one arm of it; when several limbs could be the arm, the answer is 409 with
     `detail.options` and the upload is repeated with `tool` set to one. mode=model_only stores it without an arm.
     """
-    data = await _read_body(request)
+    data = await read_body(request, MAX_UPLOAD_BYTES)
     try:
         if mode == "model_only":
             stored = await worker.call(fleet.store_model, worker, registry, filename, data, name.strip(),

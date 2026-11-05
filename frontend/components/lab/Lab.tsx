@@ -6,12 +6,13 @@ import { checkLearning, startDiscover, startImprove, startTransfer } from "@/lib
 import { useBase, useOnEngine } from "@/lib/backend";
 import { randomLayout, type TaskTypeInfo } from "@/lib/tasks";
 import type { LearningCheck, RobotSummary, SkillMetrics } from "@/lib/types";
-import { useApi } from "@/lib/useApi";
+import { useApi, type ApiState } from "@/lib/useApi";
 import { useRunStream } from "@/lib/useRunStream";
 import { SignInGate } from "../auth/SignInGate";
 import { ErrorNote, Loading } from "../ui";
 import { Decision, type DecisionActions } from "./Decision";
 import { EngineBadge } from "./EngineNeeded";
+import { LibraryBar, LibraryLinkProvider, useLibraryLink } from "./LibraryLink";
 import { useLabQuery } from "./labQuery";
 import { RobotMenu } from "./RobotMenu";
 import { RunPanel, type Activity } from "./RunPanel";
@@ -39,6 +40,13 @@ export function Lab() {
 function LabBody() {
   const robots = useApi<RobotSummary[]>("/api/robots");
   const tasks = useApi<TaskTypeInfo[]>("/api/tasks");
+  const onEngine = useOnEngine();
+  const body = <LabLists robots={robots} tasks={tasks} />;
+  // A pull can bring new robots for the skills it copied.
+  return onEngine ? <LibraryLinkProvider onPulled={robots.reload}>{body}</LibraryLinkProvider> : body;
+}
+
+function LabLists({ robots, tasks }: { robots: ApiState<RobotSummary[]>; tasks: ApiState<TaskTypeInfo[]> }) {
   if (robots.error) return <ErrorNote message={robots.error} />;
   if (!robots.data) return <Loading label="Loading the robots…" />;
   if (robots.data.length === 0) return <ErrorNote message="The fleet is empty; add a robot in the Library first." />;
@@ -48,6 +56,7 @@ function LabBody() {
 /** The librarian's answer for one robot and task type; reloaded after any run that may have saved a skill. */
 function useCheck(robot: string, family: string | null, from: string | null) {
   const base = useBase();
+  const pulls = useLibraryLink()?.pulls ?? 0;
   const [check, setCheck] = useState<LearningCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -58,7 +67,7 @@ function useCheck(robot: string, family: string | null, from: string | null) {
       .then((c) => { if (!cancelled) { setCheck(c); setError(null); } })
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => { cancelled = true; };
-  }, [robot, family, from, tick, base]);
+  }, [robot, family, from, tick, base, pulls]);
   const current = check && check.robot_id === robot && check.task_family === family ? check : null;
   return { check: family ? current : null, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
@@ -121,6 +130,7 @@ function Workbench({ robots, tasks, tasksError, reloadTasks }: {
         </div>
         <Link href="/library" className="button-secondary">Open the Library</Link>
       </div>
+      <LibraryBar />
       {tasksError && <ErrorNote message={tasksError} />}
       {tasks && (
         <TaskPicker robotId={robotId} robotName={robot.short_name} disabled={stream.busy}

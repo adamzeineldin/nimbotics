@@ -1,7 +1,7 @@
 // Run with `npm test` (node --test; Node strips the types). DECISIONS.md D105.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isLoopbackBase, pickWorkspace, siteSimulates, type HealthLike } from "./workspacePick.ts";
+import { isLoopbackBase, pickWorkspace, resolveUrl, siteSimulates, type HealthLike } from "./workspacePick.ts";
 
 const SITE = "https://nimbotics.net";
 const ENGINE = "http://localhost:7860";
@@ -42,4 +42,11 @@ test("only a loopback http address counts as an engine", () => {
   assert.equal(isLoopbackBase("http://localhost.evil.com:7860"), false);
   assert.equal(isLoopbackBase("not a url"), false);
   assert.deepEqual(pickWorkspace(library, engine, SITE, "https://evil.com"), { kind: "none" });
+});
+
+test("a stored link stays on its own address, and anything else joins the backend's", () => {
+  assert.equal(resolveUrl("/artifacts/a.mp4", ENGINE), `${ENGINE}/artifacts/a.mp4`);
+  assert.equal(resolveUrl("artifacts/a.mp4", ENGINE), `${ENGINE}/artifacts/a.mp4`);
+  assert.equal(resolveUrl(`${SITE}/artifacts/a.mp4`, ENGINE), `${SITE}/artifacts/a.mp4`);
+  assert.equal(resolveUrl("javascript:alert(1)", ENGINE), `${ENGINE}/javascript:alert(1)`);
 });

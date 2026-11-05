@@ -10,7 +10,8 @@ Only the owner changes visibility; work with no owner (sign-in off, before accou
 
 No duplicates in the public Library: a skill for a robot and layout that already has a public skill goes public only
 if it is measurably better than each of them (librarian.check.judge, the "Improve this skill" rule), and an uploaded
-robot whose model (passports.model_dir_hash) is already public is refused. Making something public records who did
+robot whose model (passports.model_dir_hash) is already public is refused. A skill from an engine, not re-run here,
+never displaces one the Library computed itself (D107). Making something public records who did
 it (their public display name) and when; making it private clears both.
 """
 
@@ -149,6 +150,10 @@ def _duplicate(index: _Index, node: _Node) -> str | None:
             if (rival.visibility != "public" or rival.skill_id == skill.skill_id
                     or rival.source_robot_id != skill.source_robot_id or rival.task.scene_id != skill.task.scene_id):
                 continue
+            if rival.computed_on == "this_server" and skill.computed_on == "publisher_computer":
+                return (f"The public Library already has the {_robot_name(skill.source_robot_id)}'s skill on "
+                        f"{skill.task.scene_id}{_shared_by(rival.published_by)}, simulated by the Library itself. "
+                        "This one ran on your computer and was not re-run here, so it cannot replace it. It stays private.")
             verdict = judge(rival, skill)
             if not verdict.better:
                 return (f"The public Library already has the {_robot_name(skill.source_robot_id)}'s skill on "

@@ -16,6 +16,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.models.blog import BlogPost
+from app.models.link import ApiToken
 from app.models.library import LibraryReport
 from app.models.robot import RobotPassport
 from app.models.run import RunEvent, RunRecord
@@ -129,6 +130,18 @@ class CredentialRow(Base):
     user_id: Mapped[str] = mapped_column(String, index=True)
     password_hash: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ApiTokenRow(Base):
+    """A personal token; only its hash is stored (DECISIONS.md D107)."""
+
+    __tablename__ = "api_tokens"
+    token_id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, index=True)
+    token_hash: Mapped[str] = mapped_column(String, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class BlogPostRow(Base):
@@ -316,6 +329,17 @@ class Registry:
             )
         return capsule
 
+    def update_skill(self, capsule: ExperienceCapsule) -> ExperienceCapsule:
+        """Replace a stored skill's record; its owner stays (a copy without owner_id never clears it)."""
+        with self._tx() as s:
+            row = s.get(SkillRow, capsule.skill_id)
+            if row is None:
+                raise KeyError(capsule.skill_id)
+            row.payload = capsule.model_dump(mode="json", exclude={"mine"})
+            row.visibility = capsule.visibility
+            row.owner_id = capsule.owner_id or row.owner_id
+        return capsule
+
     def set_skill_visibility(self, skill_id: str, visibility: Visibility, published_by: str | None = None,
                              published_at: datetime | None = None) -> None:
         with self._tx() as s:
@@ -459,6 +483,37 @@ class Registry:
             row = s.get(CredentialRow, email)
             return Credential(email=row.email, user_id=row.user_id, password_hash=row.password_hash,
                               created_at=row.created_at) if row else None
+
+    # ---------------------------------------------------------------- personal tokens
+    def add_api_token(self, token: ApiToken, user_id: str, token_hash: str) -> None:
+        with self._tx() as s:
+            s.add(ApiTokenRow(token_id=token.token_id, user_id=user_id, token_hash=token_hash, name=token.name,
+                              created_at=token.created_at))
+
+    def api_tokens(self, user_id: str) -> list[ApiToken]:
+        stmt = select(ApiTokenRow).where(ApiTokenRow.user_id == user_id).order_by(ApiTokenRow.created_at.desc())
+        with self._session() as s:
+            return [ApiToken(token_id=r.token_id, name=r.name, created_at=r.created_at, last_used_at=r.last_used_at)
+                    for r in s.scalars(stmt)]
+
+    def user_for_token(self, token_hash: str) -> User | None:
+        """The token's owner, and notes the use; None when no such token exists."""
+        with self._tx() as s:
+            row = s.scalars(select(ApiTokenRow).where(ApiTokenRow.token_hash == token_hash)).first()
+            if row is None:
+                return None
+            row.last_used_at = utcnow()
+            user = s.get(UserRow, row.user_id)
+            return User.model_validate(user.payload) if user else None
+
+    def delete_api_token(self, token_id: str, user_id: str) -> bool:
+        """False when the person has no such token."""
+        with self._tx() as s:
+            row = s.get(ApiTokenRow, token_id)
+            if row is None or row.user_id != user_id:
+                return False
+            s.delete(row)
+        return True
 
     # ---------------------------------------------------------------- blog
     def save_post(self, post: BlogPost) -> BlogPost:

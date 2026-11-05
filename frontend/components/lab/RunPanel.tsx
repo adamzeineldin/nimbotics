@@ -9,7 +9,8 @@ import { ControllerPanel } from "../transfer/ControllerPanel";
 import { describeDiscover, describeTransfer } from "../transfer/describe";
 import { ImaginationPanel } from "../transfer/ImaginationPanel";
 import { JointCorrespondence } from "../transfer/JointCorrespondence";
-import { VisibilityControl } from "../library/Visibility";
+import { ComputedOnNote, VisibilityControl } from "../library/Visibility";
+import { ShareToLibrary } from "./LibraryLink";
 import { LabRun } from "./LabRun";
 import type { Compared } from "./RunSummary";
 
@@ -51,10 +52,11 @@ function Outcome({ activity, run, me, teacher }: { activity: Activity; run: RunR
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className={`min-w-0 flex-1 text-base ${run.status === "succeeded" ? "text-ink" : "text-bad"}`}>{text}</p>
       {activity === "replay" && <p className="text-xs text-ink-3">Recorded run, replayed. Nothing was retrained.</p>}
-      {/* The engine keeps it on the visitor's computer; sharing to the Library is slice 3 (D104). */}
+      <ComputedOnNote computedOn={run.computed_on} className="w-full" />
       {activity !== "replay" && saved && onEngine && (
         <p className="text-sm text-good">✓ Saved on this computer, in the Nimbotics engine.</p>
       )}
+      {saved && onEngine && savedSkill && <div className="w-full"><ShareToLibrary skillId={savedSkill} /></div>}
       {activity !== "replay" && saved && !onEngine && run.visibility === "public" && (
         <p className="text-sm text-good">✓ Saved to the <Link href="/library" className="underline">Library</Link>.</p>
       )}

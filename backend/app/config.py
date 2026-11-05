@@ -65,6 +65,12 @@ APP_URL = (os.environ.get("NIMBOTICS_APP_URL") or "").rstrip("/") or None
 MODE = os.environ.get("NIMBOTICS_MODE") or "full"
 # The hosted site; an engine lets pages from this origin call it.
 SITE_ORIGIN = (os.environ.get("NIMBOTICS_SITE_ORIGIN") or "https://nimbotics.net").rstrip("/")
+# The Library an engine pulls from and shares to; only https, or an address on this computer (D107).
+LIBRARY_URL = (os.environ.get("NIMBOTICS_LIBRARY_URL") or SITE_ORIGIN).rstrip("/")
+# An engine's token for that Library; next to its database, readable only by the user who runs it.
+LINK_TOKEN_PATH = DB_PATH.parent / "library_token.json"
+# Runs a person may share per day: each one stores files on the hosted site.
+DAILY_IMPORTS = int(os.environ.get("NIMBOTICS_DAILY_IMPORTS") or 50)
 # Unset = any localhost / 127.0.0.1 port (Next dev may move off :3000), plus SITE_ORIGIN in engine mode.
 CORS_ORIGIN_REGEX = os.environ.get("NIMBOTICS_CORS_ORIGIN_REGEX") or None
 
