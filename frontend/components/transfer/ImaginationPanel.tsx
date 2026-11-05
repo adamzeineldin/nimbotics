@@ -1,4 +1,4 @@
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { fmtM } from "@/lib/format";
 import type { CandidateSummary, ReasoningTrace, RunRecord } from "@/lib/types";
 import { Term } from "../Term";
@@ -13,6 +13,7 @@ export function ProviderBadge({ trace }: { trace: ReasoningTrace | undefined }) 
 
 /** Candidate futures simulated in MuJoCo before committing, plus the reasoning trace that ordered them. */
 export function ImaginationPanel({ run }: { run: RunRecord }) {
+  const apiUrl = useApiUrl();
   const trace = run.results.reasoning as ReasoningTrace | undefined;
   const candidates = (run.results.candidates ?? []) as CandidateSummary[];
   const futures = candidates.filter((c) => c.physics?.future_index != null)

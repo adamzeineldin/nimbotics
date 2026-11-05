@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import type { RunRecord, RunStatus } from "@/lib/types";
 import { useLiveFrame } from "@/lib/useLiveFrame";
 import { routePhrase } from "../transfer/describe";
@@ -47,6 +47,7 @@ function Frame({ children, caption, tone = "ink" }: { children: ReactNode; capti
 }
 
 function Clip({ src, poster }: { src: string; poster?: string }) {
+  const apiUrl = useApiUrl();
   return (
     <video key={src} src={apiUrl(src)} poster={poster ? apiUrl(poster) : undefined}
       controls autoPlay muted playsInline loop className="size-full object-contain" />

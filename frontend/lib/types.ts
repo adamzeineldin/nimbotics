@@ -7,6 +7,9 @@ export interface Health {
   status: string;
   versions: { python: string; mujoco: string; numpy: string; menagerie_commit: string };
   reasoning: { mode: "offline" | "meta_configured"; model_id: string | null; label: string };
+  /** Server mode and whether it simulates (D104); missing on servers from before the split. */
+  mode?: "full" | "library" | "engine";
+  capabilities?: { simulate: boolean };
 }
 
 export interface RobotSummary {

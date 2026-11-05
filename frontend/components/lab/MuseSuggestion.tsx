@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { designTask } from "@/lib/api";
+import { useBase } from "@/lib/backend";
 import type { DesignResult, ScoutPlan } from "@/lib/types";
 import { ActButton } from "../auth/SignIn";
 import { DesignedTask } from "../transfer/DesignedTask";
@@ -39,6 +40,7 @@ function Question({ text, disabled, onRefine }: { text: string; disabled: boolea
  * a question sit underneath; designing a new task type is offered last, or first when nothing fits.
  */
 export function MuseSuggestion({ plan, disabled, onUse, onRefine, onDesigned, onDismiss }: MuseSuggestionProps) {
+  const base = useBase();
   const [designed, setDesigned] = useState<DesignResult | null>(null);
   const [designing, setDesigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function MuseSuggestion({ plan, disabled, onUse, onRefine, onDesigned, on
     setDesigning(true);
     setError(null);
     try {
-      setDesigned(await designTask(plan.goal));
+      setDesigned(await designTask(plan.goal, base));
     } catch (e) {
       setError((e as Error).message);
     } finally {

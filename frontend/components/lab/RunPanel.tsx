@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useOnEngine } from "@/lib/backend";
 import type { ControllerExecution, ImprovementVerdict, RobotSummary, RunRecord, SkillMetrics } from "@/lib/types";
 import type { RunStream } from "@/lib/useRunStream";
 import { EventLog } from "../RunEvidence";
@@ -26,10 +27,11 @@ interface RunPanelProps {
 }
 
 function Verdict({ v }: { v: ImprovementVerdict }) {
+  const where = useOnEngine() ? "on this computer" : "in the Library";
   return (
     <div className="space-y-3">
       <p className={`text-base ${v.better ? "text-good" : "text-ink"}`}>
-        {v.better ? "✓ The new motion is better, so it replaced the old one in the Library."
+        {v.better ? `✓ The new motion is better, so it replaced the old one ${where}.`
           : "The existing skill is kept: the new attempt was not validated as better."}
       </p>
       <ul className="space-y-0.5 text-sm text-ink-2">{v.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
@@ -39,6 +41,7 @@ function Verdict({ v }: { v: ImprovementVerdict }) {
 }
 
 function Outcome({ activity, run, me, teacher }: { activity: Activity; run: RunRecord; me: string; teacher: string }) {
+  const onEngine = useOnEngine();
   const verdict = run.results.improvement as ImprovementVerdict | undefined;
   if (activity === "improve" && verdict) return <Verdict v={verdict} />;
   const text = run.run_type === "discover" ? describeDiscover(run, me) : describeTransfer(run, teacher, me);
@@ -48,10 +51,14 @@ function Outcome({ activity, run, me, teacher }: { activity: Activity; run: RunR
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className={`min-w-0 flex-1 text-base ${run.status === "succeeded" ? "text-ink" : "text-bad"}`}>{text}</p>
       {activity === "replay" && <p className="text-xs text-ink-3">Recorded run, replayed. Nothing was retrained.</p>}
-      {activity !== "replay" && saved && run.visibility === "public" && (
+      {/* The engine keeps it on the visitor's computer; sharing to the Library is slice 3 (D104). */}
+      {activity !== "replay" && saved && onEngine && (
+        <p className="text-sm text-good">✓ Saved on this computer, in the Nimbotics engine.</p>
+      )}
+      {activity !== "replay" && saved && !onEngine && run.visibility === "public" && (
         <p className="text-sm text-good">✓ Saved to the <Link href="/library" className="underline">Library</Link>.</p>
       )}
-      {activity !== "replay" && saved && run.visibility === "private" && (
+      {activity !== "replay" && saved && !onEngine && run.visibility === "private" && (
         <div className="w-full space-y-2">
           <p className="text-sm text-good">
             ✓ Saved to <Link href="/library?who=mine" className="underline">your Library</Link>. Only you see it until you make it public.

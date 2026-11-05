@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { apiUrl, enableRobot } from "@/lib/api";
+import { enableRobot } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { useApi } from "@/lib/useApi";
 import type { CatalogEntry, RobotSummary, StoredModel } from "@/lib/types";
 import { ActButton } from "../auth/SignIn";
@@ -29,6 +30,7 @@ export function sortRobots(robots: RobotSummary[], groups: TaskGroup[], sort: Li
 }
 
 function FleetCard({ robot, skills, onOpen }: { robot: RobotSummary; skills: number; onOpen: () => void }) {
+  const apiUrl = useApiUrl();
   return (
     <button type="button" onClick={onOpen} aria-label={`Open the ${robot.short_name}`} className="soft-card overflow-hidden text-left">
       {/* eslint-disable-next-line @next/next/no-img-element -- rendered by the backend from the loaded model */}

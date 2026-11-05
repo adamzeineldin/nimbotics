@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { scoutPlan } from "@/lib/api";
+import { useBase } from "@/lib/backend";
 import type { ScoutPlan } from "@/lib/types";
 import { ActButton } from "../auth/SignIn";
 import { ErrorNote } from "../ui";
@@ -24,6 +25,7 @@ interface TaskPickerProps {
  * Muse's match is a suggestion the user confirms; nothing is designed or learned until they choose.
  */
 export function TaskPicker({ robotId, robotName, robotMenu, disabled, onPick, onDesigned }: TaskPickerProps) {
+  const base = useBase();
   const [goal, setGoal] = useState("");
   const [plan, setPlan] = useState<ScoutPlan | null>(null);
   const [asking, setAsking] = useState(false);
@@ -35,7 +37,7 @@ export function TaskPicker({ robotId, robotName, robotMenu, disabled, onPick, on
     setAsking(true);
     setError(null);
     try {
-      setPlan(await scoutPlan(text.trim(), robotId));
+      setPlan(await scoutPlan(text.trim(), robotId, base));
     } catch (e) {
       setError((e as Error).message);
     } finally {

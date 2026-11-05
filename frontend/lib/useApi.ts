@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./api";
+import { useBase } from "./backend";
 
 export interface ApiState<T> {
   data: T | null;
@@ -10,8 +11,9 @@ export interface ApiState<T> {
   reload: () => void;
 }
 
-/** Fetch a backend path on mount (and every refreshMs if given). */
+/** Fetch a backend path on mount (and every refreshMs if given), from the backend this part of the page uses. */
 export function useApi<T>(path: string | null, refreshMs?: number): ApiState<T> {
+  const base = useBase();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(path !== null);
@@ -21,7 +23,7 @@ export function useApi<T>(path: string | null, refreshMs?: number): ApiState<T> 
   useEffect(() => {
     if (path === null) return;
     let cancelled = false;
-    apiFetch<T>(path)
+    apiFetch<T>(path, undefined, base)
       .then((d) => {
         if (!cancelled) {
           setData(d);
@@ -33,7 +35,7 @@ export function useApi<T>(path: string | null, refreshMs?: number): ApiState<T> 
     return () => {
       cancelled = true;
     };
-  }, [path, tick]);
+  }, [path, tick, base]);
 
   useEffect(() => {
     if (!refreshMs) return;

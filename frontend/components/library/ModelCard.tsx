@@ -1,6 +1,6 @@
 "use client";
 
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import type { StoredModel } from "@/lib/types";
 import { Disclosure } from "../ui";
 import { PrivateBadge, SharedBy, VisibilityControl } from "./Visibility";
@@ -13,6 +13,7 @@ interface ModelCardProps {
 
 /** An upload kept as a model only: its picture and what was read from it. It has no robot page because it cannot run. */
 export function ModelCard({ model, onShared }: ModelCardProps) {
+  const apiUrl = useApiUrl();
   return (
     <article aria-label={`${model.name}, model only`} className="soft-card overflow-hidden">
       {/* eslint-disable-next-line @next/next/no-img-element -- rendered by the backend from the uploaded model */}

@@ -31,6 +31,7 @@ frontend/next-env.d.ts
 # e2e
 frontend/.next-e2e/
 frontend/.next-demo/
+frontend/.next-split/
 frontend/test-results/
 frontend/playwright-report/
 .e2e-data/

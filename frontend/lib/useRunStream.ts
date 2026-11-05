@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, subscribeRun } from "./api";
+import { useBase } from "./backend";
 import type { RunEvent, RunRecord } from "./types";
 
 export interface RunStream {
@@ -19,8 +20,9 @@ export interface RunStream {
   clear: () => void;
 }
 
-/** One backend run: start it (live SSE) or load a recorded one (replay). */
+/** One backend run: start it (live SSE) or load a recorded one (replay), on the backend this part of the page uses. */
 export function useRunStream(): RunStream {
+  const base = useBase();
   const [run, setRun] = useState<RunRecord | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
@@ -33,7 +35,7 @@ export function useRunStream(): RunStream {
 
   const load = useCallback(async (runId: string) => {
     try {
-      const r = await apiFetch<RunRecord>(`/api/runs/${runId}`);
+      const r = await apiFetch<RunRecord>(`/api/runs/${runId}`, undefined, base);
       setRun(r);
       setRunId(r.run_id);
       setEvents(r.events);
@@ -41,14 +43,14 @@ export function useRunStream(): RunStream {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [base]);
 
   const refresh = useCallback(async () => {
     if (!run) return;
-    const r = await apiFetch<RunRecord>(`/api/runs/${run.run_id}`);
+    const r = await apiFetch<RunRecord>(`/api/runs/${run.run_id}`, undefined, base);
     setRun(r);
     setEvents(r.events);
-  }, [run]);
+  }, [run, base]);
 
   const clear = useCallback(() => {
     setRun(null);
@@ -70,7 +72,7 @@ export function useRunStream(): RunStream {
       setRunId(queued.run_id);
       unsubscribe.current = subscribeRun(queued.run_id, (ev) => setEvents((p) => [...p, ev]), async () => {
         try {
-          const r = await apiFetch<RunRecord>(`/api/runs/${queued.run_id}`);
+          const r = await apiFetch<RunRecord>(`/api/runs/${queued.run_id}`, undefined, base);
           setRun(r);
           setEvents(r.events);
         } catch (e) {
@@ -78,12 +80,12 @@ export function useRunStream(): RunStream {
         } finally {
           setBusy(false);
         }
-      });
+      }, base);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
-  }, []);
+  }, [base]);
 
   return { run, runId, events, busy, live, error, start, load, refresh, setError, clear };
 }

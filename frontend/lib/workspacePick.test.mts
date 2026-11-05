@@ -1,0 +1,45 @@
+// Run with `npm test` (node --test; Node strips the types). DECISIONS.md D105.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isLoopbackBase, pickWorkspace, siteSimulates, type HealthLike } from "./workspacePick.ts";
+
+const SITE = "https://nimbotics.net";
+const ENGINE = "http://localhost:7860";
+const full = { mode: "full", capabilities: { simulate: true } };
+const library = { mode: "library", capabilities: { simulate: false } };
+const engine = { mode: "engine", capabilities: { simulate: true } };
+/** A server from before D104: its health has no mode or capabilities. */
+const older = JSON.parse('{"status": "ok"}') as HealthLike;
+
+test("a site that simulates keeps the Lab, even with an engine running", () => {
+  assert.deepEqual(pickWorkspace(full, engine, SITE, ENGINE), { kind: "site", base: SITE });
+});
+
+test("an older server without capabilities is a full site", () => {
+  assert.equal(siteSimulates(older), true);
+  assert.deepEqual(pickWorkspace(older, null, SITE, ENGINE), { kind: "site", base: SITE });
+});
+
+test("the Library site hands the Lab to a running engine", () => {
+  assert.deepEqual(pickWorkspace(library, engine, SITE, ENGINE), { kind: "engine", base: ENGINE });
+});
+
+test("an unreachable site still lets a running engine work", () => {
+  assert.deepEqual(pickWorkspace(null, engine, SITE, ENGINE), { kind: "engine", base: ENGINE });
+});
+
+test("no engine, or something on the port that is not an engine, means none", () => {
+  assert.deepEqual(pickWorkspace(library, null, SITE, ENGINE), { kind: "none" });
+  assert.deepEqual(pickWorkspace(library, full, SITE, ENGINE), { kind: "none" });
+  assert.deepEqual(pickWorkspace(library, { mode: "engine", capabilities: { simulate: false } }, SITE, ENGINE), { kind: "none" });
+  assert.deepEqual(pickWorkspace(null, null, SITE, ENGINE), { kind: "none" });
+});
+
+test("only a loopback http address counts as an engine", () => {
+  assert.equal(isLoopbackBase("http://localhost:7860"), true);
+  assert.equal(isLoopbackBase("http://127.0.0.1:7860"), true);
+  assert.equal(isLoopbackBase("https://evil.com"), false);
+  assert.equal(isLoopbackBase("http://localhost.evil.com:7860"), false);
+  assert.equal(isLoopbackBase("not a url"), false);
+  assert.deepEqual(pickWorkspace(library, engine, SITE, "https://evil.com"), { kind: "none" });
+});

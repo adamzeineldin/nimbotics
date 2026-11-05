@@ -7,6 +7,8 @@ import type {
 // "localhost", not 127.0.0.1: the pages run on localhost:3000, and browsers only send the sign-in cookie
 // (SameSite=Lax) to an API on the same site; localhost and 127.0.0.1 count as different sites.
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000").replace(/\/$/, "");
+/** The Nimbotics engine on the visitor's computer (`nimbotics-engine`), used when the site does not simulate (D105). */
+export const ENGINE_BASE = (process.env.NEXT_PUBLIC_ENGINE_BASE ?? "http://localhost:7860").replace(/\/$/, "");
 
 export class ApiError extends Error {
   /** `detail` is the response's raw detail when it is structured (e.g. a visibility plan to confirm). */
@@ -15,21 +17,22 @@ export class ApiError extends Error {
   }
 }
 
-export function apiUrl(path: string): string {
-  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+/** `base` is the site unless a caller works with the engine (lib/backend.tsx). */
+export function apiUrl(path: string, base: string = API_BASE): string {
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(path: string, init?: RequestInit, base: string = API_BASE): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(apiUrl(path), {
+    res = await fetch(apiUrl(path, base), {
       ...init,
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
       cache: "no-store",
       credentials: "include",
     });
   } catch {
-    throw new ApiError(0, `Backend unreachable at ${API_BASE}`);
+    throw new ApiError(0, `Backend unreachable at ${base}`);
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -55,20 +58,24 @@ export function startMotionCheck(robotId: string, seed = 7): Promise<RunRecord> 
 }
 
 /** `publish`: save the verified skill with the run, so nothing waits on a separate save step. */
-export function startDiscover(robotId: string, sceneSeed: number, taskFamily = "wall_reach_v1", publish = false): Promise<RunRecord> {
+export function startDiscover(
+  robotId: string, sceneSeed: number, taskFamily = "wall_reach_v1", publish = false, base: string = API_BASE,
+): Promise<RunRecord> {
   return apiFetch<RunRecord>("/api/runs/discover", {
     method: "POST",
     body: JSON.stringify({ robot_id: robotId, scene_seed: sceneSeed, task_family: taskFamily, publish }),
-  });
+  }, base);
 }
 
 /** Before anything learns: does the robot know the task, does another robot, or nobody? (rules, no model call) */
-export async function checkLearning(robotId: string, taskFamily: string, fromRobotId: string | null): Promise<LearningCheck> {
+export async function checkLearning(
+  robotId: string, taskFamily: string, fromRobotId: string | null, base: string = API_BASE,
+): Promise<LearningCheck> {
   try {
     return await apiFetch<LearningCheck>("/api/library/check", {
       method: "POST",
       body: JSON.stringify({ robot_id: robotId, task_family: taskFamily, from_robot_id: fromRobotId }),
-    });
+    }, base);
   } catch (e) {
     // FastAPI's bare "Not Found" means the route itself is missing: the backend predates the librarian check.
     if (e instanceof ApiError && e.message === "404: Not Found") throw new ApiError(404, OLD_BACKEND);
@@ -79,10 +86,10 @@ export async function checkLearning(robotId: string, taskFamily: string, fromRob
 const OLD_BACKEND = "The backend is older than this page and has no librarian check. Restart it to load the current code.";
 
 /** Try another robot's skill on the layout of this robot's skill; the backend keeps it only if it is better. */
-export function startImprove(skillId: string, sourceSkillId: string): Promise<RunRecord> {
+export function startImprove(skillId: string, sourceSkillId: string, base: string = API_BASE): Promise<RunRecord> {
   return apiFetch<RunRecord>(`/api/skills/${encodeURIComponent(skillId)}/improve`, {
     method: "POST", body: JSON.stringify({ source_skill_id: sourceSkillId }),
-  });
+  }, base);
 }
 
 /** Upload your own arm: the file itself is the request body (.xml, .urdf or .zip). */
@@ -98,15 +105,17 @@ export function uploadRobot(file: File, name: string, opts: { tool?: string; mod
 }
 
 /** Which task type a goal is, and which saved skills `robotId` should learn from (Muse, or the offline scout). */
-export async function scoutPlan(goal: string, robotId: string): Promise<ScoutPlan> {
-  const plan = await apiFetch<Partial<ScoutPlan>>("/api/library/scout", { method: "POST", body: JSON.stringify({ goal, robot_id: robotId }) });
+export async function scoutPlan(goal: string, robotId: string, base: string = API_BASE): Promise<ScoutPlan> {
+  const plan = await apiFetch<Partial<ScoutPlan>>("/api/library/scout", {
+    method: "POST", body: JSON.stringify({ goal, robot_id: robotId }),
+  }, base);
   // A backend older than the match fields answered with a single pick: read it as a match to confirm, with no alternatives.
   return { ...plan, match: plan.match ?? "unsure", alternatives: plan.alternatives ?? [], question: plan.question ?? null } as ScoutPlan;
 }
 
 /** Design a new task type from a description (Muse, or the offline designer) and add it to the task types. */
-export function designTask(goal: string): Promise<DesignResult> {
-  return apiFetch<DesignResult>("/api/tasks/design", { method: "POST", body: JSON.stringify({ goal }) });
+export function designTask(goal: string, base: string = API_BASE): Promise<DesignResult> {
+  return apiFetch<DesignResult>("/api/tasks/design", { method: "POST", body: JSON.stringify({ goal }) }, base);
 }
 
 /** Make your run, skill or uploaded robot public or private. Without `confirm`, a change that carries other items
@@ -121,7 +130,7 @@ export function publishSkill(runId: string): Promise<ExperienceCapsule> {
 
 export function startTransfer(
   sourceSkillId: string, targetRobotId: string, sceneSeed: number | null, reasoningMode: ReasoningMode,
-  executeOn: ExecuteOn = "none", publish = false,
+  executeOn: ExecuteOn = "none", publish = false, base: string = API_BASE,
 ): Promise<RunRecord> {
   return apiFetch<RunRecord>("/api/transfers", {
     method: "POST",
@@ -129,7 +138,7 @@ export function startTransfer(
       source_skill_id: sourceSkillId, target_robot_id: targetRobotId, scene_seed: sceneSeed, reasoning_mode: reasoningMode,
       execute_on: executeOn, publish,
     }),
-  });
+  }, base);
 }
 
 /** Replay a recorded real-robot episode in MuJoCo on `robotId` (optionally also on URSim). */
@@ -158,11 +167,12 @@ export function subscribeRun(
   runId: string,
   onEvent: (ev: RunEvent) => void,
   onDone: () => void,
+  base: string = API_BASE,
 ): () => void {
   let delivered = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const source = new EventSource(apiUrl(`/api/runs/${runId}/events`));
+  const source = new EventSource(apiUrl(`/api/runs/${runId}/events`, base));
   const finish = () => {
     if (stopped) return;
     stopped = true;
@@ -172,7 +182,7 @@ export function subscribeRun(
   const poll = async () => {
     if (stopped) return;
     try {
-      const run = await apiFetch<RunRecord>(`/api/runs/${runId}`);
+      const run = await apiFetch<RunRecord>(`/api/runs/${runId}`, undefined, base);
       run.events.slice(delivered).forEach(onEvent);
       delivered = run.events.length;
       if (TERMINAL.has(run.status)) return finish();

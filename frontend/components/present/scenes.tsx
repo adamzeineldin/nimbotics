@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { fmtM } from "@/lib/format";
 import type {
   Adaptation, CandidateSummary, CompatibilityCheck, ExperienceCapsule, ReasoningTrace, RobotPassport, RunEvent, RunRecord,
@@ -117,6 +117,7 @@ export function SceneCapsule({ capsule, run, onPublish, canPublish }: {
 }
 
 export function ScenePassports({ passports }: { passports: RobotPassport[] }) {
+  const apiUrl = useApiUrl();
   const ik = (p: RobotPassport) => p.capabilities.find((c) => c.task_type === "position_ik")?.evidence as Record<string, number> | undefined;
   return (
     <div className="grid gap-6 md:grid-cols-2">
@@ -142,6 +143,7 @@ export function ScenePassports({ passports }: { passports: RobotPassport[] }) {
 }
 
 export function SceneImagination({ run }: { run: RunRecord }) {
+  const apiUrl = useApiUrl();
   const cands = candidatesOf(run);
   const trace = run.results.reasoning as ReasoningTrace | undefined;
   const futures = cands.filter((c) => c.physics?.future_index != null)

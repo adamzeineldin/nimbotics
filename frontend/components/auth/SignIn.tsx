@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { PROVIDER_LABEL, useAuth } from "@/lib/auth";
+import { useOnEngine } from "@/lib/backend";
 import type { AuthProvider, PublicUser } from "@/lib/types";
 
 export function ProviderIcon({ provider, large = false }: { provider: AuthProvider; large?: boolean }) {
@@ -84,7 +85,10 @@ export function UserMenu() {
 
 /** A button that runs its action when the visitor may act, and asks them to sign in otherwise. */
 export function ActButton({ onClick, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  const { canAct, requestSignIn } = useAuth();
+  const { canAct: signedIn, requestSignIn } = useAuth();
+  const onEngine = useOnEngine();
+  // Runs on the visitor's own engine need no account on the site (D105).
+  const canAct = signedIn || onEngine;
   return (
     <button type="button" {...rest} title={canAct ? rest.title : "Sign in to run this"}
       onClick={(e) => (canAct ? onClick?.(e) : requestSignIn())}>

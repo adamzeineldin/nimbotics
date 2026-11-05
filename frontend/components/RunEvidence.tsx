@@ -1,4 +1,4 @@
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { fmtM, fmtRad, fmtSec, fmtTime } from "@/lib/format";
 import type { RunEvent, RunRecord } from "@/lib/types";
 import { Term } from "./Term";
@@ -25,6 +25,7 @@ interface Jog { joint: string; commanded_rad: number; achieved_rad: number }
 
 /** Everything shown here is read from the stored run record. */
 export function RunEvidence({ run, split = false }: { run: RunRecord; split?: boolean }) {
+  const apiUrl = useApiUrl();
   const checks = (run.results.checks ?? {}) as Checks;
   const jog = run.results.jog as Jog | undefined;
   return (

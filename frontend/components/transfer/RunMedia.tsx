@@ -1,10 +1,11 @@
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import type { RunRecord } from "@/lib/types";
 
 interface RunVideoProps { run: RunRecord | null; busy: boolean; emptyLabel: string; rate?: number }
 
 /** Recorded MuJoCo clip. `rate` slows playback for presentation and is always labelled on screen. */
 export function RunVideo({ run, busy, emptyLabel, rate = 1 }: RunVideoProps) {
+  const apiUrl = useApiUrl();
   if (run?.artifacts.video) {
     return (
       <div className="relative">

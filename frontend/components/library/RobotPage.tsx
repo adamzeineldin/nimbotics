@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { fmtMetres } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import type { RobotPassport, RobotSummary } from "@/lib/types";
@@ -47,6 +47,7 @@ interface RobotPageProps {
 
 /** One robot: what it is, every skill it knows (each opens the skill), its runs and its technical sheet. */
 export function RobotPage({ robot, robots, groups, layoutName, onChange, onShared }: RobotPageProps) {
+  const apiUrl = useApiUrl();
   const passport = useApi<RobotPassport>(`/api/robots/${robot.robot_id}`);
   const known = groups.filter((g) => g.byRobot.some((b) => b.robotId === robot.robot_id));
   const { own, learned } = robotSkillCounts(groups, robot.robot_id);

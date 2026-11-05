@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "./api";
+import { useBase } from "./backend";
 
 /** A frame MuJoCo rendered for the running run, with what it shows ("Physics try 2 of 3: over@0.08"). */
 export interface LiveFrame { seq: number; label: string; t: number; image: string }
@@ -19,6 +20,7 @@ const MAX_DELAY_S = 2.5;
  * the polling: the run's own progress stream reports a lost backend.
  */
 export function useLiveFrame(runId: string | null, active: boolean): LiveFrame | null {
+  const base = useBase();
   // Tagged with its run so a new run never shows the previous run's last frame.
   const [shown, setShown] = useState<{ runId: string; frame: LiveFrame } | null>(null);
 
@@ -57,7 +59,7 @@ export function useLiveFrame(runId: string | null, active: boolean): LiveFrame |
     const tick = async () => {
       let wait = POLL_MS;
       try {
-        const next = await apiFetch<{ frames: LiveFrame[] } | null>(`/api/runs/${runId}/live?after=${seq}`);
+        const next = await apiFetch<{ frames: LiveFrame[] } | null>(`/api/runs/${runId}/live?after=${seq}`, undefined, base);
         if (next && !stopped) receive(next.frames);
       } catch {
         wait = RETRY_MS;
@@ -71,7 +73,7 @@ export function useLiveFrame(runId: string | null, active: boolean): LiveFrame |
       clearTimeout(poll);
       cancelAnimationFrame(raf);
     };
-  }, [runId, active]);
+  }, [runId, active, base]);
 
   return shown?.runId === runId ? shown.frame : null;
 }

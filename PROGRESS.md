@@ -650,4 +650,24 @@ Plan in DECISIONS.md D104. Nothing ships before the hackathon ends on 2026-11-10
 - ✅ Checked live: engine started from a fresh folder, answered the site's preflight with allow-origin and
   allow-private-network, listened on 127.0.0.1 only, and ran a Panda motion check to completion.
 - ✅ `make test`: 447 passed, 1 skipped (11 new in `tests/test_modes.py`). `make smoke`: all robots PASS.
-- ⬜ Next: slice 2 (the website sends runs to the engine and shows a download page when none is running).
+- ✅ Slice 2 done below.
+
+## Library / engine split, slice 2: the Lab runs on the engine 🟡 (2026-11-04, branch only, not deployed)
+Plan in DECISIONS.md D105.
+- ✅ `lib/workspacePick.ts` decides where the Lab runs from the site's and the engine's `/api/health`: the site when
+  it simulates (or predates the split), else an engine on a loopback address, else none. 6 unit tests
+  (`npm test`, Node's own runner, no new dependency).
+- ✅ `lib/backend.tsx`: a context for the backend a part of the page uses (default: the site), read by `useApi`,
+  `useRunStream`, `useLiveFrame` and the new `useApiUrl`; the API helpers that start work take an optional base.
+- ✅ The Lab: with no engine it shows the start steps and keeps looking every 4 s; once the engine answers it switches
+  without a reload, shows "on your computer", needs no site sign-in, hides "+ Add a robot" (the site's fleet), and
+  says "Saved on this computer" instead of "Saved to the Library". New `/engine` page.
+- ✅ Checked in the browser against a `library`-mode site (:8002, copy of the demo registry) and an engine (:7860):
+  start steps shown → engine started → Lab switched by itself → scout matched "Reach under a low beam" to
+  `wall_roof_v1` → the UR5e learned it on the engine (near side, 12 cm clear, 0.8 mm off target, 0 contacts),
+  with snapshot, tries and video all served by the engine. The Library page kept reading the site.
+- ⬜ Robots, Transfer, Real data and Evaluation pages still start runs on the site; on a `library` site they get the
+  501 pointing to the engine. Move them onto the engine the same way.
+- ⬜ An e2e test with a `library` site and an engine. Safari's handling of http://localhost from an https page is
+  untested.
+- ⬜ The Lab's librarian check sees only the engine's own skills until slice 3 pulls public skills from the Library.

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { fmtM, fmtMetres } from "@/lib/format";
 import { inFront } from "@/lib/placement";
 import { routePhrase } from "../transfer/describe";
@@ -58,6 +58,7 @@ function CheckSummary({ routes }: { routes: RouteRow[] }) {
 }
 
 function Tries({ pic, watching, onWatch }: Pick<RunStepsProps, "pic" | "watching" | "onWatch">) {
+  const apiUrl = useApiUrl();
   const tries = triesOf(pic);
   if (tries.length === 0) return null;
   return (

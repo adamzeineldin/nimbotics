@@ -1,6 +1,6 @@
 "use client";
 
-import { apiUrl } from "@/lib/api";
+import { useApiUrl } from "@/lib/backend";
 import { fmtDateTime, shortHash } from "@/lib/format";
 import type { RobotPassport } from "@/lib/types";
 import { JointLimits } from "./JointLimits";
@@ -9,6 +9,7 @@ import { WorkspacePlot } from "./WorkspacePlot";
 import { Badge, Panel, ProvenanceTag } from "./ui";
 
 export function PassportView({ passport: p }: { passport: RobotPassport }) {
+  const apiUrl = useApiUrl();
   const prov = p.field_provenance;
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
