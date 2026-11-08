@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import {
+  ENGINE_RELEASE_URL, SOURCE_START_COMMAND, SOURCE_STEPS, SOURCE_UPDATE_COMMAND,
+} from "../lib/engineInstall";
 
 const API = "http://127.0.0.1:8011";
 
@@ -18,7 +21,7 @@ test("home shows the hero and, below it, how it works", async ({ page }) => {
 
 test("a site that simulates never contacts an engine on this computer", async ({ page }) => {
   const engine: string[] = [];
-  page.on("request", (r) => { if (new URL(r.url()).port === "7860") engine.push(r.url()); });
+  page.on("request", (r) => { if (new URL(r.url()).port === "17860") engine.push(r.url()); });
   await page.goto("/lab");
   await expect(page.getByRole("heading", { name: "Lab" })).toBeVisible();
   await expect(page.getByText("on your computer")).toBeHidden();
@@ -26,6 +29,20 @@ test("a site that simulates never contacts an engine on this computer", async ({
   await page.getByRole("button", { name: "+ Add a robot" }).click();
   await expect(page.getByRole("button", { name: "Add iiwa 14 to the fleet" })).toBeVisible();
   expect(engine).toEqual([]);
+});
+
+test("until the installer is published, /engine leads with the source steps and names no release address", async ({ page }) => {
+  // This site is built without NEXT_PUBLIC_ENGINE_INSTALLER, as every deploy is until the release exists (D113).
+  await page.goto("/engine");
+  await expect(page.getByText(/The one-line installer is not published yet/)).toBeVisible();
+  await expect(page.getByLabel("Install command")).toHaveCount(0);
+  await expect(page.getByLabel("Uninstall command")).toHaveCount(0);
+  // The last source step starts it the first time; "Starting and stopping" gives the line for every later time.
+  await expect(page.getByLabel("Start command")).toHaveText([SOURCE_STEPS[SOURCE_STEPS.length - 1].command, SOURCE_START_COMMAND]);
+  await expect(page.getByLabel("Update command")).toHaveText(SOURCE_UPDATE_COMMAND);
+  await expect(page.getByText(SOURCE_STEPS[0].command)).toBeVisible();
+  await expect(page.locator(`a[href^="${ENGINE_RELEASE_URL}"]`)).toHaveCount(0);
+  expect(await page.content()).not.toContain(ENGINE_RELEASE_URL);
 });
 
 test("robots page explains each robot plainly and keeps model-derived fields one click away", async ({ page }) => {

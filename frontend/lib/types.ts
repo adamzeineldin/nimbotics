@@ -9,7 +9,13 @@ export interface Health {
   reasoning: { mode: "offline" | "meta_configured"; model_id: string | null; label: string };
   /** Server mode and whether it simulates (D104); missing on servers from before the split. */
   mode?: "full" | "library" | "engine";
-  capabilities?: { simulate: boolean };
+  /** render: how this server draws its videos (an engine checked it at start, D110); null where nothing simulates. */
+  capabilities?: {
+    simulate: boolean;
+    render?: { backend: string | null; renderer: string | null; effects: boolean } | null;
+  };
+  /** The engine's version and API level (D110); missing on servers from before it. */
+  engine?: { version: string; api: number };
 }
 
 /** Where a run or skill was simulated. "publisher_computer" was not re-run by Nimbotics (DECISIONS.md D107). */

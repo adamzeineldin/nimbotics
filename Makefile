@@ -3,7 +3,7 @@ PYTHON ?= python3.13
 DEMO_ENV := NIMBOTICS_DB_PATH=$(CURDIR)/backend/app/data/demo/nimbotics.db NIMBOTICS_ARTIFACT_DIR=$(CURDIR)/backend/app/data/demo/artifacts \
 	DATABASE_URL= NIMBOTICS_S3_BUCKET=
 
-.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine verify e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down
+.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine verify e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down release-local installer-test
 
 setup: backend-deps models frontend-deps ## one-time install
 
@@ -39,11 +39,18 @@ benchmark:
 e2e:
 	cd frontend && npx playwright install chromium && npx playwright test
 
-engine: ## the local simulation engine for the hosted site, on 127.0.0.1:7860 (D104)
-	cd backend && .venv/bin/python -m app.engine_cli
+engine: ## the local simulation engine for the hosted site, on 127.0.0.1:17860, using this checkout's models (D104, D110)
+	cd backend && NIMBOTICS_MENAGERIE_DIR="$(CURDIR)/backend/app/data/menagerie" .venv/bin/python -m app.engine_cli
 
 verify: ## re-run public skills from engines and post verdicts (needs NIMBOTICS_VERIFIER_KEY; D108)
 	cd backend && .venv/bin/python -m app.verifier_cli $(ARGS)
+
+release-local: ## build an engine release into OUT (a new folder outside the repo); publishes nothing. ARGS="--worktree --test-render" for a local test build
+	$(if $(OUT),,$(error OUT=<new folder outside the repo> is required))
+	installer/build_release.sh --out "$(OUT)" $(ARGS)
+
+installer-test: ## the installer's own tests (fake uv and Python; downloads nothing)
+	backend/.venv/bin/python -m pytest -p no:cacheprovider -q installer/tests
 
 e2e-split: ## the Lab on a real engine beside a library-mode site
 	cd frontend && npx playwright install chromium && npx playwright test -c playwright.split.config.ts

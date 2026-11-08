@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetch the pinned MuJoCo Menagerie commit (the arms in app/services/robot_catalog.py) into backend/app/data/menagerie.
 set -euo pipefail
-COMMIT="f3b6013629c7b94f8ee93fd977b161fa8350f9bc"  # keep in sync with app/config.py
+COMMIT="f3b6013629c7b94f8ee93fd977b161fa8350f9bc"  # keep in sync with app/menagerie_pin.py
 DEST="$(cd "$(dirname "$0")/.." && pwd)/app/data/menagerie"
 if [ ! -d "$DEST/.git" ]; then
   git clone --filter=blob:none --no-checkout https://github.com/google-deepmind/mujoco_menagerie.git "$DEST"

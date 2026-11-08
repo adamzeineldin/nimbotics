@@ -6,10 +6,18 @@ import mujoco
 import numpy as np
 from fastapi import APIRouter, Request
 
-from app.config import MENAGERIE_COMMIT, META_MODEL_ID, MODEL_API_KEY
+from app.config import GL_BACKEND, GL_RENDERER, MENAGERIE_COMMIT, META_MODEL_ID, MODEL_API_KEY, RENDER_EFFECTS
+from app.engine_version import ENGINE_API, engine_version
 from app.modes import simulates
 
 router = APIRouter(prefix="/api", tags=["health"])
+
+
+def _render(mode: str) -> dict | None:
+    """How this server draws its videos; None where nothing simulates. An engine checked this before it started."""
+    if not simulates(mode):
+        return None
+    return {"backend": GL_BACKEND, "renderer": GL_RENDERER, "effects": RENDER_EFFECTS}
 
 
 @router.get("/health")
@@ -19,7 +27,9 @@ def health(request: Request) -> dict:
         "status": "ok",
         # Lets the hosted site find a running engine on this computer (DECISIONS.md D104).
         "mode": mode,
-        "capabilities": {"simulate": simulates(mode)},
+        "capabilities": {"simulate": simulates(mode), "render": _render(mode)},
+        # Lets the site tell a person their engine is too old for it (D110).
+        "engine": {"version": engine_version(), "api": ENGINE_API},
         "versions": {
             "python": platform.python_version(),
             "mujoco": mujoco.__version__,

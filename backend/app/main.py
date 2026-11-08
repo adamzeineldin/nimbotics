@@ -13,8 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api import (
-    auth, benchmarks, blog, controller, demo, health, imports, library, link, password_auth, real_data, robots, runs,
-    sharing, skills, tasks, tokens, transfers, verifications,
+    auth, benchmarks, blog, controller, demo, engine_page, health, imports, library, link, password_auth, real_data,
+    robots, runs, sharing, skills, tasks, tokens, transfers, verifications,
 )
 from app.artifact_files import ArtifactFiles
 from app.canonical_host import WwwRedirect
@@ -27,7 +27,8 @@ from app.services.model_store import ensure_catalog_models
 from app.services.robot_catalog import ROBOTS
 from app.services.uploads import load_uploaded
 from app.services.task_design import load_designed
-from app.services.jobs import SimulationWorker
+from app.engine_version import engine_version
+from app.services.jobs import SimulationWorker, fail_interrupted_runs
 from app.services.registry import Registry
 from app.web import mount_web
 
@@ -47,6 +48,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     skipped = load_designed(app.state.registry.designed_tasks())
     if skipped:
         log.warning("Designed task types that failed the layout checks: %s", skipped)
+    if app.state.mode == "engine":
+        # One engine per home (engine_cli's lock), so a run left unfinished here can only be from a stopped engine.
+        interrupted = await app.state.worker.call(fail_interrupted_runs, app.state.registry)
+        if interrupted:
+            log.warning("Runs marked failed because the engine stopped before they finished: %s", interrupted)
     if app.state.worker is not None:
         catalog = [rid for rid in fleet_ids(app.state.registry) if ROBOTS[rid].source == "menagerie"]
         unfetched = ensure_catalog_models(catalog)
@@ -65,8 +71,9 @@ def create_app(
     site_origin: str = SITE_ORIGIN, library_client: httpx.Client | None = None,
 ) -> FastAPI:
     server_mode: Mode = parse_mode(mode)
-    app = FastAPI(title="Nimbotics", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Nimbotics", version=engine_version(), lifespan=lifespan)
     app.state.mode = server_mode
+    app.state.site_origin = site_origin
     if public_url:
         app.add_middleware(WwwRedirect, public_url=public_url)
     origins = cors_origin_regex(server_mode, CORS_ORIGIN_REGEX, site_origin)
@@ -98,6 +105,7 @@ def create_app(
     # An engine calls the Library; the Library (and a full server) takes what engines share (D107).
     if server_mode == "engine":
         app.include_router(link.router)
+        app.include_router(engine_page.router)
     else:
         app.include_router(tokens.router)
         app.include_router(imports.router)

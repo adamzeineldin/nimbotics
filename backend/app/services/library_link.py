@@ -96,7 +96,7 @@ class TokenStore:
 
     def load(self) -> Connection | None:
         try:
-            saved = json.loads(self.path.read_text())
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
             return Connection(token=saved["token"], user_name=saved["user_name"])
         except FileNotFoundError:
             return None
@@ -109,7 +109,7 @@ class TokenStore:
         partial = self.path.with_suffix(".tmp")
         partial.unlink(missing_ok=True)
         descriptor = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(descriptor, "w") as out:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as out:
             json.dump({"token": connection.token, "user_name": connection.user_name}, out)
         partial.replace(self.path)
 

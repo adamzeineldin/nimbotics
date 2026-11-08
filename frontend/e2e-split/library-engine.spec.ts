@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { INSTALL_COMMAND, START_COMMAND, UNINSTALL_ALL_COMMAND, UNINSTALL_COMMAND, installSizes } from "../lib/engineInstall";
+import { DEFAULT_MODELS_BYTES, MENAGERIE_MODELS } from "../lib/menagerieCredit";
 
 const SITE = "http://127.0.0.1:8012";
 const ENGINE = "http://127.0.0.1:7862";
@@ -118,10 +120,71 @@ test("with no engine the Lab shows how to start one, then finds it without a rel
   await page.route(`${ENGINE}/api/health`, (route) => route.abort());
   await page.goto("/lab");
   await expect(page.getByRole("heading", { name: "Start the Nimbotics engine" })).toBeVisible();
-  await expect(page.getByText("make engine")).toBeVisible();
+  await expect(page.getByLabel("Install command")).toHaveText(INSTALL_COMMAND);
   await page.unroute(`${ENGINE}/api/health`);
   await expect(page.getByText("on your computer")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Start the Nimbotics engine" })).toBeHidden();
+});
+
+test("a browser that has used an engine is shown the one start line first", async ({ page }) => {
+  await page.goto("/lab");
+  await expect(page.getByText("on your computer")).toBeVisible();
+  await page.route(`${ENGINE}/api/health`, (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Start the Nimbotics engine" })).toBeVisible();
+  // The install steps, which end with the same start line, wait closed underneath.
+  await expect(page.getByLabel("Start command").first()).toHaveText(START_COMMAND);
+  await expect(page.getByLabel("Install command")).toBeHidden();
+  await page.getByText("Not installed on this computer?").click();
+  await expect(page.getByLabel("Install command")).toHaveText(INSTALL_COMMAND);
+});
+
+/** Answer the engine's health check with `body`, as another program, or an older engine, on its port would. */
+async function answerHealth(page: Page, body: unknown): Promise<void> {
+  await page.route(`${ENGINE}/api/health`, (route) => route.fulfill({
+    status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body),
+  }));
+}
+
+test("something else on the engine's port is named as such, not as a missing engine", async ({ page }) => {
+  await answerHealth(page, { status: "ok" });
+  await page.goto("/lab");
+  await expect(page.getByRole("heading", { name: "Something else is using the engine's port" })).toBeVisible();
+  await expect(page.getByText(/answers on port 7862/)).toBeVisible();
+});
+
+test("an engine older than the site is asked to update, with the install line", async ({ page }) => {
+  await answerHealth(page, { mode: "engine", capabilities: { simulate: true } });
+  await page.goto("/lab");
+  await expect(page.getByRole("heading", { name: "Update your engine" })).toBeVisible();
+  await expect(page.getByLabel("Install command")).toHaveText(INSTALL_COMMAND);
+  await page.unroute(`${ENGINE}/api/health`);
+  await expect(page.getByText("on your computer")).toBeVisible();
+});
+
+test("a health check that never answers is named as such, not as a missing engine", async ({ page }) => {
+  // Never fulfilled: the Lab's own time limit ends it. This site is on this computer, so no browser prompt is involved.
+  await page.route(`${ENGINE}/api/health`, () => {});
+  await page.goto("/lab");
+  await expect(page.getByRole("heading", { name: "The engine is not answering" })).toBeVisible();
+  await expect(page.getByText(/Something on port 7862 took too long/)).toBeVisible();
+  await page.unroute(`${ENGINE}/api/health`);
+  await expect(page.getByText("on your computer")).toBeVisible();
+});
+
+test("/engine gives the install line, how to start, update and remove it, and each model's licence", async ({ page }) => {
+  await page.goto("/engine");
+  await expect(page.getByLabel("Install command").first()).toHaveText(INSTALL_COMMAND);
+  await expect(page.getByLabel("Start command").first()).toHaveText(START_COMMAND);
+  await expect(page.getByLabel("Uninstall command")).toHaveText(UNINSTALL_COMMAND);
+  await expect(page.getByLabel("Uninstall everything command")).toHaveText(UNINSTALL_ALL_COMMAND);
+  await expect(page.getByText(/stops when you close it or restart the computer/)).toBeVisible();
+  await expect(page.getByText(`About ${installSizes(DEFAULT_MODELS_BYTES).totalMb} MB on disk by the first start:`)).toBeVisible();
+  await expect(page.getByText(/curl: command not found/).first()).toBeVisible();
+  const licences = page.locator(`a[href^="https://github.com/google-deepmind/mujoco_menagerie/blob/"][href$="/LICENSE"]`);
+  await expect(licences).toHaveCount(MENAGERIE_MODELS.length);
+  // Windows is not linked until a clean Windows run passes.
+  await expect(page.locator('a[href*=".ps1"]')).toHaveCount(0);
 });
 
 test("opening the Lab copies public skills from the Library, and their videos stay there", async ({ page, request }) => {

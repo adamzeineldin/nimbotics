@@ -76,10 +76,16 @@ def robot_visible(access: RobotAccess, robot_id: str, viewer: Viewer) -> bool:
 
 
 def ensure_passports(worker: SimulationWorker, registry: Registry) -> list[RobotPassport]:
-    """Recompute any fleet passport that is missing, stale (model hash) or on an old schema."""
+    """Recompute any fleet passport that is missing, stale (model hash) or on an old schema.
+
+    An arm whose model files are gone is skipped and logged, so one lost folder cannot stop a server starting.
+    """
     result = []
     for robot_id in fleet_ids(registry):
         decl = ROBOTS[robot_id]
+        if not decl.scene_path.is_file():
+            log.warning("Skipped %s: its model file %s is missing", robot_id, decl.scene_path)
+            continue
         cached = registry.get_passport(robot_id)
         fresh = (
             cached is not None
@@ -94,7 +100,8 @@ def ensure_passports(worker: SimulationWorker, registry: Registry) -> list[Robot
 def add_robot(worker: SimulationWorker, registry: Registry, robot_id: str, added_by: str | None) -> RobotPassport:
     """Compute the arm's passport from its model, then list it in the fleet. Worker thread only.
 
-    A catalog arm whose files are not on this server is fetched from the file store first (services/model_store.py).
+    A catalog arm whose files are not on this computer is fetched first (services/model_store.py). The API routes do
+    that on a thread pool before calling this, so a download never holds up the worker.
     """
     decl = get_robot_decl(robot_id)
     try:

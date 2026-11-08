@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import socket
 import subprocess
@@ -13,6 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import MENAGERIE_DIR
 from app.engine_cli import engine_env
 from app.main import create_app
 from app.modes import cors_origin_regex, parse_mode, simulates
@@ -117,18 +119,24 @@ def test_engine_env_keeps_everything_on_this_computer(tmp_path: Path):
 
 
 def test_make_engine_command_starts_an_engine_that_answers(tmp_path: Path):
-    """`make engine` runs this. It must not need the editable install: some Macs hide its .pth file, and Python skips it."""
+    """`make engine` runs this. It must not need the editable install: some Macs hide its .pth file, and Python skips it.
+
+    Like `make engine`, it names the checkout's model folder, so the engine downloads nothing.
+    """
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
+    env = {**os.environ, "NIMBOTICS_MENAGERIE_DIR": str(MENAGERIE_DIR)}
     engine = subprocess.Popen([sys.executable, "-m", "app.engine_cli", "--port", str(port), "--home", str(tmp_path)],
-                              cwd=Path(__file__).resolve().parents[1], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                              cwd=Path(__file__).resolve().parents[1], env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.time() + 90
         while time.time() < deadline and engine.poll() is None:
             try:
                 assert httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=2).json()["mode"] == "engine"
                 assert (tmp_path / "nimbotics.db").exists()
+                assert not (tmp_path / "models").exists()
                 return
             except httpx.TransportError:
                 time.sleep(0.5)

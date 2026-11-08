@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { API_BASE, ENGINE_BASE, apiUrl } from "./api";
-import { pickWorkspace, siteSimulates, type HealthLike, type Workspace } from "./workspacePick";
+import { markEngineSeen, type SeenStorage } from "./engineInstall";
+import { explainFailure, isSafariUserAgent, readEngineAnswer, type AccessPermission, type EngineReason } from "./engineReach";
+import { isLoopbackBase, pickWorkspace, siteSimulates, type HealthLike, type Workspace } from "./workspacePick";
 
 /** The backend a part of the page talks to: the site unless an <BackendProvider> says otherwise (D105). */
 const BackendContext = createContext<string>(API_BASE);
@@ -28,6 +30,9 @@ export function useApiUrl(): (path: string) => string {
 
 const HEALTH_TIMEOUT_MS = 2500;
 const RECHECK_MS = 4000;
+// Chrome names the permission for reaching this computer "loopback-network" from version 145, "local-network-access"
+// before; other browsers know neither and throw.
+const ACCESS_PERMISSIONS = ["loopback-network", "local-network-access"];
 
 async function health(base: string): Promise<HealthLike | null> {
   try {
@@ -38,9 +43,59 @@ async function health(base: string): Promise<HealthLike | null> {
   }
 }
 
+async function accessPermission(): Promise<AccessPermission> {
+  for (const name of ACCESS_PERMISSIONS) {
+    try {
+      return (await navigator.permissions.query({ name: name as PermissionName })).state;
+    } catch {
+      // Not a permission this browser knows: try the next name.
+    }
+  }
+  return null;
+}
+
+/** An opaque request resolves whenever anything answers, even a program that never lets this site read it. */
+async function somethingAnswers(base: string): Promise<boolean> {
+  try {
+    await fetch(`${base}/api/health`, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface EngineProbe {
+  health: HealthLike | null;
+  reason: EngineReason | null;
+}
+
+/** The engine's health, or why there is none this site can use (one message per reason, lib/engineReach.ts). */
+async function probeEngine(base: string): Promise<EngineProbe> {
+  try {
+    const res = await fetch(`${base}/api/health`, { cache: "no-store", signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    const answer = readEngineAnswer(res.ok ? await res.json().catch(() => null) : null);
+    return "health" in answer ? { health: answer.health as HealthLike, reason: null } : { health: null, reason: answer.reason };
+  } catch (e) {
+    const known = {
+      timedOut: e instanceof DOMException && e.name === "TimeoutError",
+      permission: await accessPermission(),
+      safari: isSafariUserAgent(navigator.userAgent),
+      siteSecure: window.location.protocol === "https:",
+      siteLocal: isLoopbackBase(window.location.origin),
+      answered: false,
+    };
+    // A second, opaque request only when its answer can change the reason (refused against wrong service).
+    const first = explainFailure(known);
+    if (first !== "refused") return { health: null, reason: first };
+    return { health: null, reason: explainFailure({ ...known, answered: await somethingAnswers(base) }) };
+  }
+}
+
 export interface WorkspaceState {
   /** null while the first check runs. */
   workspace: Workspace | null;
+  /** Why no engine can be used, when the workspace is none because of the engine; null otherwise. */
+  reason: EngineReason | null;
   recheck: () => void;
 }
 
@@ -50,17 +105,20 @@ export interface WorkspaceState {
  * ask permission before a website reaches localhost, so nobody who is only browsing should ever see that question.
  */
 export function useWorkspace(enabled = true): WorkspaceState {
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [found, setFound] = useState<{ workspace: Workspace; reason: EngineReason | null } | null>(null);
   const [tick, setTick] = useState(0);
   const recheck = useCallback(() => setTick((t) => t + 1), []);
+  const workspace = found?.workspace ?? null;
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     void (async () => {
       const site = await health(API_BASE);
-      const engine = siteSimulates(site) ? null : await health(ENGINE_BASE);
-      if (!cancelled) setWorkspace(pickWorkspace(site, engine, API_BASE, ENGINE_BASE));
+      const engine = siteSimulates(site) ? { health: null, reason: null } : await probeEngine(ENGINE_BASE);
+      const picked = pickWorkspace(site, engine.health, API_BASE, ENGINE_BASE);
+      if (picked.kind === "engine") markEngineSeen(browserStorage());
+      if (!cancelled) setFound({ workspace: picked, reason: picked.kind === "none" ? engine.reason : null });
     })();
     return () => { cancelled = true; };
   }, [tick, enabled]);
@@ -72,5 +130,14 @@ export function useWorkspace(enabled = true): WorkspaceState {
     return () => clearTimeout(id);
   }, [enabled, workspace, recheck]);
 
-  return { workspace, recheck };
+  return { workspace, reason: found?.reason ?? null, recheck };
+}
+
+/** This browser's localStorage, or null where reading it throws (blocked site data, some private windows). */
+export function browserStorage(): SeenStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }

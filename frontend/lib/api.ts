@@ -9,7 +9,7 @@ import { resolveUrl } from "./workspacePick";
 // (SameSite=Lax) to an API on the same site; localhost and 127.0.0.1 count as different sites.
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000").replace(/\/$/, "");
 /** The Nimbotics engine on the visitor's computer (`nimbotics-engine`), used when the site does not simulate (D105). */
-export const ENGINE_BASE = (process.env.NEXT_PUBLIC_ENGINE_BASE ?? "http://localhost:7860").replace(/\/$/, "");
+export const ENGINE_BASE = (process.env.NEXT_PUBLIC_ENGINE_BASE ?? "http://localhost:17860").replace(/\/$/, "");
 
 export class ApiError extends Error {
   /** `detail` is the response's raw detail when it is structured (e.g. a visibility plan to confirm). */

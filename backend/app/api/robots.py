@@ -4,6 +4,7 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from app.api.deps import (
@@ -14,6 +15,7 @@ from app.models.run import MotionCheckRequest, RunRecord
 from app.models.user import User
 from app.services import fleet
 from app.services.jobs import SimulationWorker, create_run, run_guarded
+from app.services.model_store import ensure_catalog_model
 from app.services.motion_check import default_target, motion_check
 from app.services.registry import Registry
 from app.services.robot_catalog import ROBOTS
@@ -115,12 +117,17 @@ async def enable_robot(
     worker: SimulationWorker = Depends(get_job_worker),
     user: User | None = Depends(require_user),
 ) -> RobotSummary:
-    """Add a catalog arm to the fleet: its passport is computed from the model first."""
+    """Add a catalog arm to the fleet: its passport is computed from the model first.
+
+    Its files are fetched first on a thread pool (a download on an engine), so the simulation worker never waits on
+    the network; the worker's own check then finds them in place.
+    """
     if robot_id not in ROBOTS or not fleet.robot_visible(registry.robot_access(), robot_id, owner_of(user)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Unknown robot '{robot_id}'")
     try:
+        await run_in_threadpool(ensure_catalog_model, ROBOTS[robot_id])
         passport = await worker.call(fleet.add_robot, worker, registry, robot_id, started_by(user))
-    except ValueError as exc:
+    except (ValueError, StoreError) as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Could not load {robot_id}: {exc}") from exc
     return fleet.summarize(passport, registry.robot_access(), owner_of(user))
 

@@ -750,3 +750,265 @@ Plan in DECISIONS.md D108.
   on one forged by a sender that is not our engine. `make smoke` all PASS. `npm test` 7 passed. Lint clean.
 - ⬜ It does not check search effort (`candidate_outcomes`) or whether a run's video shows the same motion.
 - ⬜ Nothing schedules `make verify` yet: choose where it runs and set the key on the site, when the site moves to `library` mode.
+
+## Engine installer, part 1: pinned models an engine can download itself ✅ (2026-11-07, branch only, not deployed)
+Plan in DECISIONS.md D109 (build steps B2 to B6 of the installer audit). Nothing is pushed, released or deployed.
+- ✅ Baseline: scipy removed (nothing imports it), pytest pinned below 9.2, `backend/uv.lock` refreshed (it lacked psycopg and boto3;
+  scipy gone, pytest 9.1.1). Package data: the wheel now carries `app/data/real/droid_100.json` and `app/model_manifest.json` and
+  nothing else from `app/data` (checked on a wheel built from a clean export: 114 entries, no conflict copies, no scipy).
+  Text reads and writes in `app/` name utf-8 (a test walks the source).
+- ✅ The pin lives in `app/menagerie_pin.py`; the model hash in `services/model_hash.py` with no MuJoCo import. Same value, Windows-proof
+  form; `tests/pinned_models.py` pins all 10 arms' hashes, and they equal what this checkout gave before the change.
+- ✅ `app/model_manifest.json` (10 arms, 358 files, 237,327,168 bytes) from `scripts/gen_model_manifest.py`, which refuses a checkout at
+  another commit, a stray or missing file, or bytes that differ from git's record. Tests keep it equal to the generator's output and
+  to the pins in `config` and `fetch_models.sh`.
+- ✅ `services/model_fetch.py`: per-file download, checks, retries, disk check, lock, staging sweep, repair of engine-managed folders,
+  `NIMBOTICS_MODEL_BASE` mirror. Tested against a local HTTP server: wrong byte, short and long files, oversized answer, dropped
+  connection, 429/500/503 then success, 404, no network, full disk before and during, SIGKILL mid-download (folder absent, leftover
+  swept), stray files and damaged files repaired, a user-chosen folder left alone.
+- ✅ Only engine mode fetches; full and library modes never try (tested). `/api/robots/{id}/enable` and `/api/link/pull` fetch on a
+  thread pool, then compute the passport on the worker: tested with an engine whose model folder starts empty and a local server
+  serving the real checkout (lite6 passport hash equals the pinned value; the download ran off the worker thread).
+- ✅ An arm with no scene file is skipped at startup; an unreadable stored passport counts as missing.
+- ✅ `make test` 657 passed, 1 skipped (also 657 passed in a fresh venv installed from the refreshed lock, with no scipy and
+  pytest 9.1.1). `make smoke` all 10 arms PASS.
+- ⬜ Not yet used by anything a person runs: `engine_cli` does not set `<home>/models/<commit>` or pre-fetch the default arms (next
+  step), so an installed engine still has no models until that lands.
+- ⬜ Never run against real raw.githubusercontent.com in this step (the audit fetched all 358 files from it at this commit); never run
+  on Windows; the Windows hash form is simulated with PureWindowsPath only. A hosted passport's hash has not been compared with the table.
+
+## Engine installer, part 2: how the engine starts ✅ (2026-11-07, branch only, not deployed)
+Plan in DECISIONS.md D110 (build steps B7 to B9 of the installer audit). Nothing is pushed, released or deployed.
+- ✅ `app/engine_gl.py`: OpenGL chosen in a `python -I` child before MuJoCo loads (macOS cgl; Windows glfw; Linux egl, glfw with a
+  display, osmesa). Tested with fake probes (order, fallback, a user-set `MUJOCO_GL` tried alone and named, Debian/Ubuntu and Fedora
+  commands, software renderer turns effects off) and with the real probe on this Mac (cgl, "Apple M4 Max"; osmesa refused with a
+  readable reason; glfw on a worker thread crashes with signal 5, which the probe reports instead of dying).
+- ✅ `RenderUnavailable` (render.py): a run that cannot record fails with "Run stopped: the video could not be recorded on this
+  computer" and a readable error, no skill. `lib/runOutcome.ts` stops the Lab blaming physics for crashes, render failures and runs cut
+  off by a stopped engine (node tests).
+- ✅ `engine_cli.py` rewritten: port 17860, home at mode 700, `<home>/.env`, held port ("already running" exit 0, other programs named),
+  one engine per home (lock), models default to `<home>/models/<commit>` and the default arms are fetched before serving, newer data
+  refused, ready line only after the port answers, 3 s graceful stop, `--check`, `--version`, a short message plus the log path for
+  expected failures. Real processes in tests: start, health, `/`, second start says already running, same home on another port refused,
+  Ctrl+C exits in under 10 s with no traceback; no OpenGL gives the fix and no traceback; an unreachable model source gives a plain
+  message and leaves no folder; `--check` loads and draws Panda (pinned hash).
+- ✅ Startup repair: a real kill -9 during a discover run, then a restart: the run reads failed, "The engine stopped before this run
+  finished", with finished_at. Ctrl+C with an open event stream: exit 0 in 0.3 s.
+- ✅ `/api/health` has `engine {version, api}` and `capabilities.render`; SQLite `PRAGMA user_version` 1 (newer refused, file left
+  unchanged); `URL.create` for SQLite (folders `c%41d`, `e?f`, `a#b`, `x%2Fy`, `Jane Doé` land exactly there; the old string form
+  failed on `%` and wrote `e?f` to `e`); a small page at `/` on an engine; `<home>/logs/engine.log` rotating, with tokens and keys blanked
+  (tested with a real connect through the engine's API).
+- ✅ `make engine`, `test_make_engine_command` and `playwright.split.config.ts` name the checkout's model folder.
+- ✅ `make test` 717 passed, 1 skipped; `make smoke` all 10 arms PASS; `make e2e-split` 13 passed (the split engine's home got no
+  models folder, so nothing was downloaded); `npm test` 10 passed; `tsc --noEmit` clean. `make e2e` (the full-site suite, whose
+  control-center spec now watches port 17860) was not run.
+- ⬜ Not run: Linux (Docker), Windows, a clean Mac, real raw.githubusercontent.com downloads from the CLI, the installer itself (next
+  steps). A long run in progress at Ctrl+C may still hold shutdown while the worker finishes its current job (not measured).
+
+## Engine installer, part 3: install scripts and a local release ✅ (2026-11-07, branch only, nothing published)
+Plan in DECISIONS.md D111 (build steps B10 to B12). Nothing is pushed, released, uploaded or linked; the Windows scripts are linked
+from nowhere.
+- ✅ `installer/install.sh.in`, `uninstall.sh`, `install.ps1.in`, `uninstall.ps1`, `build_release.sh`, `check_release.py`;
+  `make release-local OUT=<new folder outside the repo>` and `make installer-test` (129 tests: fake uv and Python, real dash and sh,
+  a real flock for the engine-lock probe, a real SIGHUP mid-install; downloads nothing).
+- ✅ Release built from `git archive HEAD` in a scratch clone (the working tree committed there, never pushed): `check_release.py`
+  passed in release mode (curl `=https`, github.com addresses, 119 wheel entries, `app/data` only `real/droid_100.json`, manifest
+  present). Two builds gave the same wheel hash. Conflict copies planted untracked in that clone (`app/engine_cli 2.py`,
+  `app/services 2/`) did not reach the HEAD build; a `--worktree` build of the same clone shipped them and the check refused it.
+  `make release-local ARGS="--worktree --test-render"` from this checkout passed in test mode; the same folder fails release mode
+  with six reasons (file://, `=https,file`).
+- ✅ Truncation (T5, first part): every cut-short copy of the release's install.sh (14,038) and uninstall.sh (4,728) run by macOS
+  sh (bash 3.2), dash, bash, zsh, ksh, Debian bookworm dash 0.5.12 and bash, and Alpine BusyBox 1.36.1 ash did nothing (no command,
+  no file); the whole script acted in every shell. The same harness on an unwrapped control script: 108 of 138 copies acted.
+  shellcheck 0.10 clean (sh and dash) on the rendered scripts, build_release.sh and the harness.
+- ✅ PowerShell (T11): `installer/tests/ps_check.ps1` in pwsh 7.4.7 on Debian (amd64 under emulation): both scripts parse with no
+  errors, are ASCII, have one top-level `try`; helpers pass (argument passing, environment clear and restore, home refusals,
+  launcher, old-copy and temp-folder removal, uninstall on a fake home); no cut-short copy (14,113 and 5,614) ran anything. **This
+  proves parsing only.** Nothing about Windows PowerShell 5.1, Windows paths, Defender, SmartScreen, the VC++ runtime check or
+  whether the engine installs and runs on Windows has been run.
+- ✅ One real install on this Mac from the test render (not the clean-install matrix): `env -i`, a home folder with a space, a hostile
+  `uv.toml` and `.python-version` in the current folder, `UV_DEFAULT_INDEX`, `UV_NO_VERIFY_HASHES` and `PYTHONPATH` set: exit 0 in
+  170 s, Python 3.13.18, 45 packages through `--require-hashes`, `--check` passed (panda_01, pinned hash 88bcaf49611ab954), engine
+  406 MB plus 72 MB of models (Panda and UR5e, from raw.githubusercontent.com), `.zshrc` unchanged, nothing written outside
+  `.nimbotics`. The launcher started an engine (health: mode engine, cgl, 0.1.0 api 1) that stopped on Ctrl+C with exit 0. With an
+  engine on 17860 the installer and uninstaller both refused. With an engine on port 18871 (unseen by the port check) a re-install
+  kept the older version folder because the engine held `engine.lock`, and removed it once the engine stopped. Uninstall removed
+  engine, launcher, models and token, and kept the database, artifacts, log and lock file.
+- ⬜ Not run in part 3: Linux and Windows installs (Linux containers ran later: see "review fixes" below), a clean Mac, a pty run of `curl | sh` starting the engine with Ctrl+C, an upgrade between
+  two real versions, tampered wheel or dependency hashes against real uv (the unit tests cover only the lock and uv hashes; uv's own
+  `--require-hashes` refusals are from the audit), real GitHub Release URLs. Old uv-managed Pythons are never removed when the
+  Python pin changes. Two installers running at once were not guarded against (they are since D113). setuptools warns that `app.data.real` is absent from
+  `packages` (the dataset still ships; `check_release.py` fails the build if it ever stops), and the build takes the newest
+  setuptools, so the wheel is reproducible only for the same setuptools.
+
+## Engine installer, test plan T2, T8, T9 and T10 ✅ (2026-11-07, branch only, nothing published or deployed)
+Local runs only. Data folders for everything that ran the app were in the session scratchpad; the dev database, runs and
+Menagerie checkout were unchanged before and after.
+- ✅ T10 release: a scratch clone with the working tree committed there (origin removed, never pushed), conflict copies planted
+  untracked (`app/engine_cli 2.py`, `app/services 2/__init__.py`, `app/model_manifest 2.json`, `app/data/real/droid_100 2.json`).
+  `build_release.sh` from HEAD passed release mode; the wheel (119 entries) holds no name with a space and only
+  `app/data/real/droid_100.json` under `app/data`; `shasum -c SHA256SUMS` OK; a `--test-render` build of the same HEAD gave the same
+  wheel hash. A `--worktree` build of that clone was refused with four problems naming the three shipped copies.
+- ✅ T2: `make test` 718 passed, 1 skipped; `make smoke` 10 of 10 arms PASS. The same suite against the installed wheel (a venv
+  built from the release's `engine-0.1.0.lock` with `--require-hashes`, plus pytest, httpx and moto, which changed no locked
+  version; tests copied beside no `app` source, so `app` imports from site-packages): 713 passed, 1 skipped, 5 failed or errored,
+  all of them tests that read the source tree (`backend/app/model_manifest.json`, `app/data/real`, a git Menagerie checkout). With
+  the wheel's own manifest and dataset copied there and the git checkout named, those 14 tests passed; two of them
+  (`scipy` gone, text encodings) scan source files and so prove nothing about the wheel.
+- ✅ T8: `frontend/playwright.installed.config.ts` runs the Lab against an engine installed by a real `install.sh` run (from the test
+  render, `env -i`, a home with a space), started by its own launcher under `env -i` with `NIMBOTICS_SITE_ORIGIN` set.
+  The e2e-split tests: Chromium 18 passed, Firefox 18 passed; in each, adding a catalog arm made the installed engine download
+  ufactory_xarm7 from upstream. Over https (the site as the cloud image serves it: a static export from the API's origin, behind
+  a local TLS proxy on :3443) with the engine at its default `localhost:17860`: in Playwright WebKit 27.2 the page's own fetch of
+  the engine failed (`TypeError: Load failed`), the Lab showed "Safari cannot reach the engine" with no install or start line and
+  no "Looking", and /engine showed the Safari note; Chromium on the same page reached the engine and the Lab used it.
+- ✅ T9 deploy safety: `deploy/Dockerfile` built under amd64 emulation, local images only, then removed: the unchanged HEAD
+  (`git archive` of 8087907) in 3 min 42 s and this working tree in 3 min 13 s. Both serve health in full mode (the tree adds
+  `capabilities.render` and `engine`), `/`, `/lab`, `/engine` and `/library` answer 200, `psycopg`, `boto3`, `rtde_control`
+  and MuJoCo 3.17.0 import (scipy is gone from the tree image), and a discover run succeeded in the tree image. All ten catalog
+  model hashes computed inside each image equal `tests/pinned_models.py`, and the seeded passports and served `/api/robots` hashes
+  are the same in both. With the Kinova Gen3 folder moved away, enabling gen3_01 gave the same 422 ("its model files are not on
+  this server") in both and no folder came back, with the network on: a full server does not fetch from GitHub. A library-mode
+  server in the tree image answered 501 and fetched nothing either.
+- ⬜ Not proven: Safari.app itself (WebKit here is Playwright's build; the https page was on 127.0.0.1, not a public name); a real
+  Chrome permission prompt; Firefox over https; the hosted image on Hugging Face or the VPS (only built and run here). The engine's
+  per-model line said "Downloading ... (34.9 MB)" for Panda, the unpacked size in MiB, while the installer said "about 14 MB to
+  download"; since D113 both give decimal megabytes on disk (37 MB; about 70 MB for both arms) and no network size.
+
+## Engine installer, review fixes ✅ / ⬜ (2026-11-07, branch only, nothing published or deployed)
+Three reviews (security, clean machine, honesty and regressions) found 11 problems. Each was checked here first (code
+read, and the 404 confirmed with `curl -sI` on the release address); none was rejected. Plan in DECISIONS.md D113.
+- ✅ Fixed, with tests (`make installer-test` 172 passed, 129 in part 3; `make test` 724 passed, 1 skipped):
+  the installer marks only an `engine/` folder it made (a person's own `engine/src/main.c` survived install plus
+  `uninstall --delete-data`); `--delete-data` deletes data only where the engine's database or log is; `$HOME/.`,
+  `$HOME//`, `//` and `/.` are refused like `$HOME` and `/`; sudo is refused before anything is written, and a home
+  owned by someone else names `sudo chown -R`; a damaged or moved install is rebuilt by running the install line again;
+  a second install at once is refused; the port, ready-line, model-size and render messages now say only true things;
+  /engine and the Lab show the one-line installer only in a site built with `NEXT_PUBLIC_ENGINE_INSTALLER=published`
+  (deploy/README.md says when to set it). The same ownership, home and repair fixes are in install.ps1/uninstall.ps1.
+- ✅ Real installs on this Mac (test render, real downloads, `env -i`, scratch HOMEs; dev database and runs unchanged):
+  fresh install exit 0 in 23 s; home folder renamed, launcher failed (exit 126), the same install line printed
+  "installing it again" and passed its check (13 s), launcher `--version` then worked; a NIMBOTICS_HOME holding its own
+  `engine/src/main.c`, `.env` and `logs/app.log`: install refused before downloading, uninstall `--delete-data` kept all
+  three; `$HOME/.` and `$HOME//` refused by uninstall with files kept; the line pasted twice 3 s apart: the first passed,
+  the second stopped with "another Nimbotics install is already running", no lock left; uninstall then `--delete-data`
+  removed `.nimbotics`. Output: "Downloading the franka_emika_panda robot model (37 MB on disk ...)", no INFO lines.
+  With port 17860 held by a Python http.server the installed launcher said the Lab looks only there and that `--port`
+  would not be found; on `--port 17991` its ready line said the Lab will not find it.
+- ✅ Debian bookworm-slim container (removed afterwards): root with HOME=/home/t (uid 1000), real `curl | sudo sh`
+  (HOME reset to /root) and `sudo --preserve-env=HOME`: all three stopped with "do not use sudo" and wrote nothing. A
+  root-owned `/home/t/.nimbotics`: install and uninstall both named `sudo chown -R t '/home/t/.nimbotics'`; uninstall no
+  longer says "Nothing to remove".
+- ✅ PowerShell 7.4.7 in Docker (`ps_check.ps1`, with truncation): 36 checks passed, including the new ones (an
+  `engine/` it did not make is refused, an empty one is taken over, `$HOME/.` and `//` refused, no data deleted from a
+  folder no engine used). Parsing and helpers only: nothing has run on Windows.
+- ✅ shellcheck 0.10 (sh and dash) clean on the rendered install.sh and uninstall.sh. Truncation on this Mac (macOS sh,
+  dash, bash, zsh, ksh): none of the 18,400 cut-short copies of install.sh (18,402 bytes) or 7,067 of uninstall.sh
+  (7,069 bytes) did anything in any shell; the whole script acted in each. The Debian and BusyBox shells were not re-run.
+- ✅ `make e2e` 22 passed (adds: /engine without the flag leads with the source steps and names no release address);
+  `make e2e-split` 18 passed (built with the flag); `npm test` 38 passed; `npm run lint` clean; `make smoke` 10 of 10
+  PASS (it rewrites its own files in `backend/app/data/artifacts/smoke`, as always).
+- ✅ The e2e-split tests against the engine installed above (`playwright.installed.config.ts`, one run per browser, built
+  with the flag): Chromium 18 passed, Firefox 18 passed. The https/WebKit run was not repeated.
+- ✅ Linux container runs from the earlier T3/T4 pass (installer audit), recorded here because nothing did before.
+  PASS: install with GL and a 32 MB noexec /tmp, then a real discover run with an mp4, on Debian 12 arm64 (651 s),
+  Debian 12 amd64 (57 s), Ubuntu 26.04 arm64 (631 s) and Fedora 41 arm64 (42 s); the no-OpenGL package message on
+  Debian 12 amd64 and Fedora 41 arm64; Alpine refused as musl; a 300 MB home refused for space. FAIL, every one a
+  network timeout in the container, not a product result: the no-OpenGL case on Debian 12 arm64 and Ubuntu 26.04 arm64
+  (PyPI downloads timed out), and Ubuntu 24.04 arm64 (the GL packages could not be fetched, so nothing after ran).
+  So Ubuntu 24.04 has no passing install, and the no-GL message is unchecked on Debian/Ubuntu arm64. /engine now names
+  only the systems that passed. None of this is a Linux desktop. (Superseded by the clean-install matrix below, where
+  Ubuntu 24.04 and the no-GL message on every listed system passed; /engine was updated to match.)
+- ⬜ Not run or not proven: anything on Windows; Safari.app; a clean Mac; real GitHub Release URLs (the release does
+  not exist); the lock and repair in install.ps1 (the lock is not ported to Windows at all); a re-run of the failed
+  Linux cases; a PID reused by another program after a kill would make the lock look live until that program ends.
+
+## Engine installer, Mac matrix T3, T5, T6, T7 ✅ (2026-11-08, branch only, nothing published or deployed)
+`installer/tests/mac_matrix.sh <new scratch folder>` builds two test releases (0.1.0 and 0.1.1, the version raised only
+in a scratch clone with no remote) and runs every Mac case with real uv, Python, PyPI and raw.githubusercontent.com
+downloads; only the release is a `file://` test render. Final run: 32 passed, 0 failed (scratchpad `m/matrix2`).
+- ✅ T3: `curl file://.../install.sh | sh -s -- --no-start` under `env -i`, HOME with a space, hostile `uv.toml`,
+  `.python-version`, `UV_DEFAULT_INDEX`, `UV_INDEX_URL`, `UV_NO_VERIFY_HASHES`, `PYTHONPATH` and more: exit 0 in 17 s,
+  check passed; the launcher on a free `--port` answered, Panda 88bcaf49611ab954 and UR5e 4584630a1e9bc371 equal
+  pinned_models.py, a real discover run succeeded with a 119,052-byte mp4 (starts with `ftyp`, 53 frames). `.zshrc`
+  and `.profile` unchanged, `.bashrc`, `.zprofile`, `.bash_profile` not created, nothing new in /tmp, /var/tmp or the
+  user temp folder.
+- ✅ Found and fixed by T3: uv runs `install_name_tool` on a new macOS Python. That `/usr/bin` shim wrote Apple's
+  `xcrun_db` into the user's temp folder (seen: its time moved 3 s into an install), and on a Mac without the Command
+  Line Tools it would ask to install them (not seen: this Mac has them). install.sh now gives uv an empty PATH for
+  that one step on macOS and drops uv's warning about the skipped patch (D114). A sandbox-exec run had hidden this
+  write (the tool ignores the failure), so the check is a plain before/after look at the temp folders.
+- ✅ T5: with 0.1.0 installed, a wrong hash for the lock, the wheel (a valid zip with one planted module, so only the
+  hash gives it away: uv said "Hash mismatch for `nimbotics-backend @ ...`"), one dependency (`six`: "Hash mismatch for
+  `six==1.17.0`") and uv each stopped with a plain message and no traceback; after each the launcher still named 0.1.0,
+  `--check` passed and the engine answered; then a real discover run with an mp4.
+- ✅ T6: upgrade 0.1.0 to 0.1.1 kept the 0.1.0 run listed with its mp4 and ran again; the installer and uninstaller
+  refused while an engine answered on 17860 (stopped in 0.3 s after); a second start said already running; a port held
+  by Python's http.server was named; kill -9 mid-run, then a restart marked the run failed; Ctrl+C with an open event
+  stream mid-run exited 0 in 2.3 s (limit 3 s); with `NIMBOTICS_MODEL_BASE` on a closed port the engine started and ran
+  with its models present, and with the models folder deleted stopped with "The engine needs the franka_emika_panda
+  robot model and could not get it ..."; a `.DS_Store` and a changed `panda.xml` were repaired from upstream; uninstall
+  kept the database and runs, removed the token, created no shell file.
+- ✅ Fixed by T6: a repaired model said "first start only"; it now says "again, as its files had changed".
+- ✅ T7: the real `curl | sh` without `--no-start` in a pseudo-terminal: ready after 21 s, Ctrl+C (byte 0x03) stopped it
+  in 0.28 s with exit 130 after uvicorn's "Application shutdown complete." and "Stopped.", no traceback, 17860 free.
+  The 130 is uvicorn raising the caught SIGINT again after its shutdown; a background engine, where SIGINT starts
+  ignored, exits 0.
+- ✅ `make installer-test` 178 passed; `make test` 725 passed, 1 skipped; `make smoke` 10 of 10 PASS (both with
+  NIMBOTICS_DB_PATH, _ARTIFACT_DIR and _UPLOAD_DIR in a scratch folder). Dev database mtime 1793912071 and 67 runs
+  before and after; no ~/.nimbotics.
+- ⬜ Not run: pasting the line into Terminal.app by hand (the owner's), a Mac without the Command Line Tools (the
+  install_name_tool fix is proven only on this Mac and with a stand-in that fails), an Intel Mac, macOS below 26.
+
+## Engine installer, clean-install matrix ✅ / ⬜ (2026-11-08, branch only, nothing published or deployed)
+Every install below ran the real pipe `curl -fsSL file://.../install.sh | sh -s -- --no-start` under `env -i` with a
+scratch HOME and NIMBOTICS_HOME, from a local TEST render (`build_release.sh --worktree --test-render`); uv, Python,
+PyPI and the robot models came from the real internet. Results are simulation-verified only, never real robots.
+Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container was removed.
+
+| Platform | Case | Result | Evidence |
+|---|---|---|---|
+| debian:bookworm-slim arm64 (glibc 2.36) | no GL libraries: package message | ✅ | exit 1; names `sudo apt-get install -y libegl1 libgl1`; no traceback, no launcher |
+| debian:bookworm-slim arm64 | GL installed: install, --check, discover run | ✅ | egl llvmpipe; run succeeded, mp4 78,839 B starting `ftyp` |
+| debian:bookworm-slim arm64 | cold first install, discover run | ✅ | re-run after the fix: exit 0 in 19 s, 219 MB received; run_20261108_051525_f196af succeeded, mp4 78,839 B `ftyp` |
+| debian:bookworm-slim arm64 | same line again on a finished install | ✅ | new, after the fix: exit 0 in 1 s, "already installed; checking it again", Check passed, nothing downloaded |
+| ubuntu:24.04 arm64 (glibc 2.39) | no GL: message / GL: install, run | ✅ | message names libegl1 libgl1; run succeeded, mp4 78,770 B `ftyp`; the earlier attempt's failures were DNS lookups inside the container |
+| ubuntu:26.04 arm64 | no GL: message / GL: install, run | ✅ | run succeeded, mp4 78,580 B `ftyp` |
+| fedora:41 arm64 | no GL: message / GL: install, run | ✅ | message names `mesa-libEGL mesa-libGL mesa-dri-drivers`; re-run after the fix: cold install exit 0 in 20 s, run_20261108_051615_258191 succeeded, mp4 78,770 B `ftyp`, same line again exit 0 |
+| debian:bookworm-slim amd64 (emulated) | no GL: message / GL: install, run | ✅ | run succeeded, mp4 79,672 B `ftyp` |
+| all of the above | 32 MB noexec /tmp | ✅ | every install with GL exited 0 |
+| alpine:3.20 arm64 | musl refused at once | ✅ | exit 1, one line, nothing written |
+| bookworm arm64, 200 MB HOME | disk-space message | ✅ | before the fix the message was right but uv (31 MB) was left behind; after: "needs about 1024 MB free ... only 199 MB is free.", only `engine/.nimbotics-engine` left |
+| bookworm arm64, 20 MB HOME | disk-space message | ✅ (was ❌) | before: exit 2 with raw `tar: ... No space left on device`; after: exit 1, "needs about 1024 MB free in /home/t/.nimbotics, and only 19 MB is free.", no tar line, only the mark file left |
+| macOS 26 arm64 | T3 install with hostile env, space in HOME; health, pinned hashes, discover run; Ctrl+C; shell files | ✅ | re-run after the fix (mac_matrix.sh, then T3 alone): exit 0 in 19 s; panda 88bcaf49611ab954, ur5e 4584630a1e9bc371; run_20261108_052114_1fa276 succeeded, mp4 119,052 B, 53 frames |
+| macOS 26 arm64 | T3 nothing written outside the scratch HOME | ✅ (retry 1) | the matrix run saw another program's Playwright and tsx temp folders (`inroad-e2e-*`, gone a minute later; neither tool is used by the installer); T3 alone straight after: nothing new |
+| macOS 26 arm64 | T5 wrong lock, wheel, dependency and uv hashes | ✅ | each stopped with a plain message; 0.1.0 kept working; a discover run after |
+| macOS 26 arm64 | T6 upgrade, refusals, already running, port taken, kill -9, Ctrl+C mid-run (2.4 s, limit 3 s), model source unreachable, repair, uninstall | ✅ | all passed in the re-run matrix (31 of 32; the one fail is the T3 row above) |
+| macOS 26 arm64 | T7 real `curl \| sh` in a pty, Ctrl+C | ✅ | ready after 23 s, stopped in 0.3 s, exit 130 after "Application shutdown complete." (owner to decide whether 130 is fine) |
+| macOS 26 arm64 | T7 by-hand paste into Terminal.app | ⬜ | left to the owner |
+
+- ✅ Fixed (D115): the free-space check ran only after uv was downloaded and unpacked, so a home under about 31 MB
+  ended with tar's own errors and exit 2. install.sh now decides before any download (`nb_plan`) whether the version
+  is already installed and still starts, and checks space only when it must build; an unpack or move of uv that
+  fails stops with "could not unpack uv into ... is the disk full?". Tests first: 3 new cases on sh and dash (2 failed
+  before the fix, 1 guards the re-run path); `make installer-test` 184 passed, shellcheck clean, `make test` 725
+  passed, 1 skipped, `make smoke` 10 of 10 PASS (data paths in a scratch folder).
+- ⬜ Not done: install.ps1 still checks space after uv (never run on Windows); a Linux desktop with a real GPU; Ctrl+C
+  and uninstall inside the containers; Intel Mac; real GitHub Release URLs (the release does not exist). The Ubuntu
+  24.04, Ubuntu 26.04 and emulated amd64 rows ran before the D115 change to install.sh and were not re-run after it;
+  only bookworm arm64 and Fedora 41 arm64 were.
+- The /engine sizes (`MEASURED_DISK_KIB` in frontend/lib/engineInstall.ts: uv 27,020 KiB, Python 71,016 KiB, engine
+  317,848 KiB, models 68,508 KiB, about 500 MB) are `du -sk` of one real `install.sh --no-start` of a test render on
+  this Mac, under `env -i` with an empty HOME (2026-11-07). Linux sizes were not measured.
+- Audit fixes after the matrix: `mac_matrix.sh` now records a FAIL row when a section script stops before printing
+  its table (it used to drop that section silently); the engine log also blanks `access_token=`/`api_key=`-style
+  values, `x-api-key:` headers and cookies (test first); the Safari text says what happened rather than why, since
+  Safari.app itself is untested; the model_fetch docs and D109 now say a missing folder under a user-chosen root is
+  downloaded. T7's exit 130 after Ctrl+C is the usual exit status for an interrupted program, so it stays.
+- The full-site e2e server (frontend/playwright.config.ts) had no `NIMBOTICS_UPLOAD_DIR` of its own, so it used the
+  dev upload folder, or whatever the shell exported; with `make test`'s uploads in that folder the example-arm upload
+  was refused as a duplicate (seen). It now uses `.e2e-data/uploads`, wiped on each run.
+- Final run, 2026-11-08, data folders exported to a scratch folder: `make test` 726 passed, 1 skipped; `make smoke`
+  10 of 10 PASS; `make installer-test` 184 passed; `make e2e` 22 passed (after the upload-folder fix; 1 failed
+  before it); `make e2e-split` 18 passed; `npm test` 38 passed; lint and tsc clean. Dev database and its 67 runs
+  unchanged before and after.

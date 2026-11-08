@@ -268,6 +268,16 @@ docker run --rm -p 7860:7860 nimbotics-cloud
 
 Then open http://localhost:7860. On Apple Silicon the image runs under amd64 emulation, so it is slow but works.
 
+## Before the site shows the one-line engine installer
+
+A site built from this tree shows the engine's source steps on /engine and in the Lab, not the one-line installer,
+because the installer's release does not exist yet and its address answers 404 (DECISIONS.md D113). Only once a
+release is published (after 2026-11-10, never before):
+
+1. Check that the release address answers. This must print `200`:
+   `curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/adamzeineldin/agentnet/releases/latest/download/install.sh`
+2. Then, and only then, add `NEXT_PUBLIC_ENGINE_INSTALLER=published` to the `next build` line in `deploy/Dockerfile`.
+
 ## What this is not
 
 URSim is controller software on an idealized arm. The obstacle exists only in MuJoCo, and no physical robot is

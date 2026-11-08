@@ -7,14 +7,19 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from app.menagerie_pin import MENAGERIE_COMMIT  # noqa: F401 - recorded in every passport; imported from here
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BACKEND_DIR.parent
 load_dotenv(REPO_DIR / ".env")
 
 DATA_DIR = BACKEND_DIR / "app" / "data"
 MENAGERIE_DIR = Path(os.environ.get("NIMBOTICS_MENAGERIE_DIR", DATA_DIR / "menagerie"))
-# Pinned in scripts/fetch_models.sh; recorded in every passport.
-MENAGERIE_COMMIT = "f3b6013629c7b94f8ee93fd977b161fa8350f9bc"
+# Where an engine downloads catalog arm models, laid out as <base>/<commit>/<model_dir>/<file> (services/model_fetch.py).
+# Every file is checked against app/model_manifest.json, so a mirror can be used without trusting it. Engines only:
+# a full or library server never fetches models from here.
+MODEL_BASE = (os.environ.get("NIMBOTICS_MODEL_BASE")
+              or "https://raw.githubusercontent.com/google-deepmind/mujoco_menagerie").rstrip("/")
 DB_PATH = Path(os.environ.get("NIMBOTICS_DB_PATH", DATA_DIR / "nimbotics.db"))
 ARTIFACT_DIR = Path(os.environ.get("NIMBOTICS_ARTIFACT_DIR", DATA_DIR / "artifacts"))
 # Uploaded robot models; next to the artifacts so the cloud volume keeps them.
@@ -89,6 +94,9 @@ RENDER_HEIGHT = int(os.environ.get("NIMBOTICS_RENDER_HEIGHT") or 540)
 VIDEO_FPS = int(os.environ.get("NIMBOTICS_VIDEO_FPS") or 30)
 # Shadows and reflections cost ~80% of an OSMesa frame (240 ms -> 48 ms at 640x360); the cloud copy turns them off.
 RENDER_EFFECTS = os.environ.get("NIMBOTICS_RENDER_EFFECTS", "1") != "0"
+# The OpenGL backend MuJoCo uses, and the renderer an engine's start-up check saw (app/engine_gl.py); for /api/health.
+GL_BACKEND = os.environ.get("MUJOCO_GL") or None
+GL_RENDERER = os.environ.get("NIMBOTICS_GL_RENDERER") or None
 # Clips of each physics try during the route search (the chosen route's clip uses RENDER_WIDTH/HEIGHT).
 CLIP_WIDTH, CLIP_HEIGHT = 448, 252  # 16:9, both multiples of 4 so the encoder never resizes
 # The live view keeps at most one JPEG per running run, refreshed at most this often (wall-clock seconds).

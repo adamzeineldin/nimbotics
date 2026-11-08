@@ -445,7 +445,7 @@ def test_engine_refuses_another_host_and_other_websites(world):
     engine = world["engine"]
     assert engine.get("/api/health", headers={"host": "evil.example"}).status_code == 400
     assert engine.post("/api/link/pull", headers={"origin": "https://evil.example"}).status_code == 403
-    assert engine.get("/api/health", headers={"host": "127.0.0.1:7860"}).status_code == 200
+    assert engine.get("/api/health", headers={"host": "127.0.0.1:17860"}).status_code == 200
 
 
 def test_the_library_address_must_be_https_or_this_computer():

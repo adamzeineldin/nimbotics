@@ -16,7 +16,10 @@ from app.services import library_link as link
 from app.services.fleet import add_robot, fleet_ids
 from app.services.jobs import SimulationWorker
 from app.services.library_link import LinkError, TokenStore
+from app.services.model_store import ensure_catalog_model
 from app.services.registry import Registry
+from app.services.robot_catalog import get_robot_decl
+from app.services.storage import StoreError
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/link", tags=["link"])
@@ -70,9 +73,11 @@ async def pull(request: Request, registry: Registry = Depends(get_registry),
         added = []
         for robot_id in sorted(plan.robots - set(fleet_ids(registry))):
             try:
+                # Download off the simulation worker (an engine fetches a missing arm), then compute its passport on it.
+                await run_in_threadpool(ensure_catalog_model, get_robot_decl(robot_id))
                 await worker.call(add_robot, worker, registry, robot_id, ADDED_BY)
                 added.append(robot_id)
-            except ValueError:
+            except (ValueError, KeyError, StoreError):
                 log.exception("Could not add %s for a pulled skill", robot_id)
         return await run_in_threadpool(link.apply_pull, registry, plan, link.library_url(client), added)
 

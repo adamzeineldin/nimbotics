@@ -6,13 +6,15 @@ objects so callers never touch ORM state.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy import JSON, DateTime, String, Text, create_engine, inspect, or_, select, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.models.blog import BlogPost
@@ -23,6 +25,8 @@ from app.models.run import RunEvent, RunRecord
 from app.models.sharing import Visibility
 from app.models.skill import ExperienceCapsule
 from app.models.user import Credential, User
+
+log = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -152,10 +156,13 @@ class BlogPostRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
-def database_url(database: str | Path) -> str:
-    """SQLAlchemy URL for a SQLite path or a Postgres URL (postgres:// and postgresql:// use psycopg 3)."""
+def database_url(database: str | Path) -> str | URL:
+    """SQLAlchemy URL for a SQLite path or a Postgres URL (postgres:// and postgresql:// use psycopg 3).
+
+    A path goes through URL.create, never into a URL string: a home folder named "c%41d" or "e?f" was misread that way.
+    """
     if isinstance(database, Path):
-        return f"sqlite:///{database}"
+        return URL.create("sqlite", database=str(database))
     for scheme in ("postgres://", "postgresql://"):
         if database.startswith(scheme):
             return "postgresql+psycopg://" + database[len(scheme):]
@@ -184,6 +191,38 @@ def upgrade_schema(engine: Engine) -> None:
                 if name not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
                     conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{name} ON {table} ({name})"))
+
+
+# The layout of a SQLite registry (PRAGMA user_version). Raise it with any change an older engine could not read; an
+# engine refuses data written by a newer one rather than guess (D110). Postgres (the hosted Library) is not versioned.
+DATA_VERSION = 1
+
+
+class NewerDataError(RuntimeError):
+    """The SQLite file was written by a newer engine. Nothing was changed."""
+
+
+def _sqlite_data_version(engine: Engine) -> int:
+    with engine.connect() as conn:
+        return int(conn.exec_driver_sql("PRAGMA user_version").scalar() or 0)
+
+
+def check_data_version(engine: Engine) -> None:
+    """Refuse a SQLite registry from a newer engine. Call before anything writes to it."""
+    if engine.dialect.name != "sqlite":
+        return
+    found = _sqlite_data_version(engine)
+    if found > DATA_VERSION:
+        raise NewerDataError(
+            f"This data folder was written by a newer Nimbotics engine (data version {found}; this engine reads up "
+            f"to {DATA_VERSION}). Update the engine, or start this one with --home pointing at another folder.")
+
+
+def record_data_version(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite" or _sqlite_data_version(engine) >= DATA_VERSION:
+        return
+    with engine.begin() as conn:
+        conn.exec_driver_sql(f"PRAGMA user_version = {DATA_VERSION}")
 
 
 @dataclass(frozen=True)
@@ -235,8 +274,10 @@ class Registry:
     def __init__(self, database: str | Path) -> None:
         """database: a SQLite file path (local default) or a Postgres URL (DATABASE_URL)."""
         self.engine: Engine = make_engine(database)
+        check_data_version(self.engine)
         Base.metadata.create_all(self.engine)
         upgrade_schema(self.engine)
+        record_data_version(self.engine)
         self._session = sessionmaker(self.engine, expire_on_commit=False)
 
     def _tx(self) -> Session:
@@ -258,7 +299,14 @@ class Registry:
     def get_passport(self, robot_id: str) -> RobotPassport | None:
         with self._session() as s:
             row = s.get(PassportRow, robot_id)
-            return RobotPassport.model_validate(row.payload) if row else None
+            if row is None:
+                return None
+            try:
+                return RobotPassport.model_validate(row.payload)
+            except ValidationError:
+                # A passport is derived data: treated as missing, it is recomputed from the model.
+                log.warning("Stored passport for %s could not be read; it counts as missing", robot_id)
+                return None
 
     # ---------------------------------------------------------------- runs
     def save_run(self, run: RunRecord) -> RunRecord:

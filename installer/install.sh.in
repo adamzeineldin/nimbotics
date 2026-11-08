@@ -1,0 +1,420 @@
+#!/bin/sh
+# Installs the Nimbotics engine @@ENGINE_VERSION@@ for this user, with no administrator rights.
+# You can read it before running it:
+#   curl --proto '=https' --tlsv1.2 -fsSL @@RELEASE_BASE@@/install.sh -o install.sh
+#   less install.sh && sh install.sh
+# Run it again to update; your runs and files are never touched. To install without starting the engine, add
+# --no-start (with a pipe: `| sh -s -- --no-start`).
+#
+# What it does: downloads uv and Python, then the engine and every package it needs, each checked against a
+# SHA-256 written below or in the checked lock file. It installs into ~/.nimbotics/engine, checks that the engine can
+# draw a robot on this computer, and only then switches ~/.nimbotics/bin/nimbotics-engine to the new version. It
+# never uses sudo and never changes your shell files or PATH.
+#
+# Everything happens in functions. The only top-level command is the last line, and it must end with
+# --end-of-script, so a download cut short anywhere runs nothing. Plain ASCII and POSIX sh on purpose.
+
+nb_pins() {
+    nb_version='@@ENGINE_VERSION@@'
+    nb_base='@@RELEASE_BASE@@'
+    nb_lock_sha='@@LOCK_SHA256@@'
+    nb_proto='@@CURL_PROTO@@'
+    nb_uv_version=0.13.6
+    nb_uv_base="https://releases.astral.sh/github/uv/releases/download/$nb_uv_version"
+    nb_uv_fallback="https://github.com/astral-sh/uv/releases/download/$nb_uv_version"
+    nb_python=3.13.18
+    nb_port=17860
+    nb_site=https://nimbotics.net
+    nb_min_macos=12
+    nb_min_glibc=2.28
+    nb_need_mb=1024
+    nb_mark=.nimbotics-engine
+    nb_lock_name=.install-lock
+    nb_lock_quiet_min=10 # a lock with no process number yet is another install starting, unless older than this
+}
+
+nb_die() { printf 'Nimbotics install stopped: %s\n' "$*" >&2; exit 1; }
+nb_say() { printf '%s\n' "$*"; }
+
+nb_options() {
+    nb_start=yes
+    nb_whole=no
+    for nb_arg in "$@"; do
+        case "$nb_arg" in
+            --no-start) nb_start=no ;;
+            --end-of-script) nb_whole=yes ;;
+            *) nb_die "unknown option $nb_arg. The only option is --no-start." ;;
+        esac
+    done
+    [ "$nb_whole" = yes ] || nb_die "the script was cut short while downloading, so nothing was done. Run the command again."
+}
+
+nb_at_least() { # version minimum: true when version >= minimum, comparing major.minor
+    awk -v have="$1" -v want="$2" 'BEGIN {
+        split(have, h, "."); split(want, w, ".")
+        if (h[1] + 0 != w[1] + 0) exit !(h[1] + 0 > w[1] + 0)
+        exit !(h[2] + 0 >= w[2] + 0)
+    }'
+}
+
+nb_platform() {
+    nb_os=$(uname -s)
+    nb_cpu=$(uname -m)
+    case "$nb_os:$nb_cpu" in
+        Darwin:arm64)
+            nb_uv_asset=uv-aarch64-apple-darwin.tar.gz
+            nb_uv_sha=60fbd5c8a1ed681845eea28d9d622fcde03c51e91a43465b64a1e17db1ed3472 ;;
+        Darwin:x86_64)
+            if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then
+                nb_die "this Terminal runs under Rosetta. Open Terminal without Rosetta and run this again."
+            fi
+            nb_die "Intel Macs are not supported: MuJoCo 3.17.0, which the engine needs, has no Intel Mac build." ;;
+        Linux:x86_64)
+            nb_uv_asset=uv-x86_64-unknown-linux-gnu.tar.gz
+            nb_uv_sha=f29c3e94ffabd7e6f3ba521dba169a9b7ec12100bf3257087f0f24f6123f3645 ;;
+        Linux:aarch64 | Linux:arm64)
+            nb_uv_asset=uv-aarch64-unknown-linux-gnu.tar.gz
+            nb_uv_sha=229e194255c7958d86d56e8790d969a6f74736592133f0dfd0076f754c642c1d ;;
+        *) nb_die "there is no engine for $nb_os on $nb_cpu. It runs on Apple Silicon Macs and on 64-bit Linux." ;;
+    esac
+    nb_uv_dir=${nb_uv_asset%.tar.gz}
+    if [ "$nb_os" = Darwin ]; then
+        nb_macos=$(sw_vers -productVersion 2>/dev/null || echo 0)
+        nb_at_least "$nb_macos" "$nb_min_macos" \
+            || nb_die "this Mac runs macOS $nb_macos, and the engine needs macOS $nb_min_macos or newer."
+    else
+        nb_glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) \
+            || nb_die "this Linux does not use glibc (Alpine and other musl systems have no MuJoCo build)."
+        nb_glibc=${nb_glibc#glibc }
+        nb_at_least "$nb_glibc" "$nb_min_glibc" \
+            || nb_die "this Linux has glibc $nb_glibc, and the engine needs glibc $nb_min_glibc or newer."
+    fi
+}
+
+nb_quote() { # print $1 as one single-quoted shell word
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+nb_canonical() { # folder: its real path with links, "." and "//" resolved; fails when it does not exist
+    (cd "$1" 2>/dev/null && pwd -P)
+}
+
+nb_owner() { # path [n]: who owns it, by name (or by number with n)
+    # shellcheck disable=SC2012 # ls -ld is the one owner query that works the same on macOS and Linux
+    ls -ld"${2:-}" "$1" 2>/dev/null | awk 'NR == 1 { print $3 }'
+}
+
+nb_refuse_sudo() {
+    # Root installing into a home that is someone else's (sudo keeps HOME on a Mac), or under sudo at all, makes
+    # files that person cannot use or remove, and every later message would be wrong.
+    [ "$(id -u)" = 0 ] || return 0
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || [ "$(nb_owner "$HOME" n)" != 0 ]; then
+        nb_die "do not use sudo: run the same line without sudo. The engine installs for you alone and needs no administrator rights."
+    fi
+    nb_say "Note: you are root, so this installs for root only."
+}
+
+nb_refuse_others_home() { # an existing home must be this user's, or nothing in it can be changed or removed
+    [ -e "$nb_home" ] || return 0
+    nb_me=$(id -un)
+    if [ "$(nb_owner "$nb_home" n)" != "$(id -u)" ] || [ ! -w "$nb_home" ]; then
+        nb_die "$nb_home belongs to $(nb_owner "$nb_home"), not to you ($nb_me), probably from an install run with sudo. Make it yours again with: sudo chown -R $nb_me $(nb_quote "$nb_home")   then run this again without sudo."
+    fi
+}
+
+nb_paths() {
+    [ -n "${HOME:-}" ] || nb_die "HOME is not set, so there is nowhere to install for you."
+    nb_home=${NIMBOTICS_HOME:-$HOME/.nimbotics}
+    case "$nb_home" in
+        /*) ;;
+        *) nb_die "NIMBOTICS_HOME must be an absolute path (it is $nb_home)." ;;
+    esac
+    nb_home=${nb_home%/}
+    # Compared as real paths, so $HOME/. or // cannot pass for a folder of its own.
+    nb_real=$(nb_canonical "${nb_home:-/}") || nb_real=$nb_home
+    nb_real_home=$(nb_canonical "$HOME") || nb_real_home=${HOME%/}
+    if [ -z "$nb_home" ] || [ "$nb_real" = / ] || [ "$nb_real" = "$nb_real_home" ]; then
+        nb_die "NIMBOTICS_HOME must be a folder of its own, not / or your home folder itself."
+    fi
+    nb_root="$nb_home/engine"
+    nb_bin="$nb_home/bin"
+    nb_venv="$nb_root/versions/$nb_version"
+    nb_uv="$nb_root/uv/$nb_uv_version/uv"
+    nb_lock="$nb_home/$nb_lock_name"
+    nb_refuse_sudo
+    nb_refuse_others_home
+    case "$nb_home" in
+        */Documents/* | */Desktop/* | *iCloud* | *"Mobile Documents"* | *OneDrive* | *Dropbox* | *"Google Drive"* | *CloudStorage*)
+            nb_say "Note: $nb_home looks like a synced folder. Syncing can damage the engine's files; a folder that is not synced is safer." ;;
+    esac
+}
+
+nb_lock_holder() { # prints the process number of a live install holding the lock, or nothing
+    nb_holder=$(cat "$nb_lock/pid" 2>/dev/null) || nb_holder=
+    case "$nb_holder" in
+        '' | *[!0-9]*)
+            # No number yet: another install is between making the lock and writing its number, unless it is old.
+            if [ -z "$(find "$nb_lock" -maxdepth 0 -mmin +"$nb_lock_quiet_min" 2>/dev/null)" ]; then echo starting; fi ;;
+        *) if kill -0 "$nb_holder" 2>/dev/null; then echo "$nb_holder"; fi ;;
+    esac
+}
+
+nb_take_lock() {
+    # mkdir either makes the folder or fails, in one step, so two installs (the line pasted twice) cannot both pass.
+    if ! mkdir "$nb_lock" 2>/dev/null; then
+        [ -z "$(nb_lock_holder)" ] \
+            || nb_die "another Nimbotics install is already running for $nb_home, perhaps in another window. Wait for it to finish; run this again afterwards only if it failed."
+        rm -rf "$nb_lock" # left by an install that was killed
+        mkdir "$nb_lock" 2>/dev/null \
+            || nb_die "another Nimbotics install is already running for $nb_home, perhaps in another window. Wait for it to finish; run this again afterwards only if it failed."
+    fi
+    nb_locked=yes
+    printf '%s\n' "$$" >"$nb_lock/pid"
+}
+
+nb_claim_root() {
+    # The mark tells uninstall.sh that this folder is the installer's to delete, so it is written only into a folder
+    # the installer made (or one that is empty). Never into someone's own folder that happens to be called engine.
+    if [ -d "$nb_root" ] && [ ! -f "$nb_root/$nb_mark" ]; then
+        rmdir "$nb_root" 2>/dev/null \
+            || nb_die "$nb_root already exists and was not made by this installer, so nothing was changed. Move it, or choose another folder with NIMBOTICS_HOME."
+    fi
+    if [ ! -d "$nb_root" ]; then
+        mkdir "$nb_root"
+        : >"$nb_root/$nb_mark"
+    fi
+}
+
+nb_engine_running() { # true when a Nimbotics engine answers on this computer's engine port
+    nb_health=$(curl --proto '=http' --noproxy '*' --silent --max-time 2 \
+        "http://127.0.0.1:$nb_port/api/health" </dev/null 2>/dev/null) || return 1
+    case "$nb_health" in
+        *'"mode":"engine"'* | *'"mode": "engine"'*) return 0 ;;
+    esac
+    return 1
+}
+
+nb_free_space() { # folder: stop when it has less than nb_need_mb free
+    nb_free_kb=$(df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }') || nb_free_kb=
+    case "$nb_free_kb" in
+        '' | *[!0-9]*) nb_say "Note: could not check the free disk space; the install needs about $nb_need_mb MB."; return 0 ;;
+    esac
+    nb_free_mb=$((nb_free_kb / 1024))
+    [ "$nb_free_mb" -ge "$nb_need_mb" ] \
+        || nb_die "the install needs about $nb_need_mb MB free in $1, and only $nb_free_mb MB is free."
+}
+
+nb_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{ print $1 }'
+    elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | awk '{ print $NF }'
+    else nb_die "no SHA-256 tool (sha256sum, shasum or openssl) was found, so downloads cannot be checked."
+    fi
+}
+
+nb_download() { # url destination
+    curl --proto "$nb_proto" --proto-redir '=https' --tlsv1.2 --fail --silent --show-error --location \
+        --retry 3 --connect-timeout 20 -o "$2" "$1" </dev/null
+}
+
+nb_fetch() { # destination sha256 url [fallback url]
+    if ! nb_download "$3" "$1"; then
+        [ -n "${4:-}" ] || nb_die "could not download $3. Check your internet connection and run this again."
+        nb_say "Trying another address for the same file..."
+        nb_download "$4" "$1" || nb_die "could not download $3 or $4. Check your internet connection and run this again."
+    fi
+    nb_got=$(nb_sha256 "$1")
+    [ "$nb_got" = "$2" ] || nb_die "checksum mismatch for $3 (expected $2, got $nb_got). Nothing was installed and your installed engine, if any, was not changed."
+}
+
+nb_clean_env() {
+    # The user's uv and Python settings must not change what gets installed. Proxy and certificate settings stay.
+    for nb_name in $(env | sed -n 's/^\(UV_[A-Za-z0-9_]*\)=.*$/\1/p'); do unset "$nb_name"; done
+    unset VIRTUAL_ENV CONDA_PREFIX PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE
+    UV_PYTHON_INSTALL_DIR="$nb_root/python"
+    UV_CACHE_DIR="$nb_root/cache"
+    TMPDIR=$nb_tmp # small or noexec /tmp folders broke uv in the audit
+    export UV_PYTHON_INSTALL_DIR UV_CACHE_DIR TMPDIR
+}
+
+nb_get_uv() {
+    [ -x "$nb_uv" ] && return 0
+    nb_say "Downloading uv $nb_uv_version (the tool that installs Python and the packages)..."
+    nb_fetch "$nb_tmp/uv.tar.gz" "$nb_uv_sha" "$nb_uv_base/$nb_uv_asset" \
+        "${nb_uv_fallback:+$nb_uv_fallback/$nb_uv_asset}"
+    mkdir "$nb_tmp/uv"
+    # A disk that fills up here would otherwise end the install with tar's own words and no message of ours.
+    tar -xzf "$nb_tmp/uv.tar.gz" --no-same-owner -C "$nb_tmp/uv" \
+        || nb_die "could not unpack uv into $nb_root (see the lines above; is the disk full?). Free some space and run this again."
+    if ! { mkdir -p "${nb_uv%/*}" && mv -f "$nb_tmp/uv/$nb_uv_dir/uv" "$nb_uv"; }; then
+        rm -rf "${nb_uv%/*}"
+        nb_die "could not put uv into $nb_root (see the lines above; is the disk full?). Free some space and run this again."
+    fi
+}
+
+nb_venv_starts() { # true when the installed Python still runs and finds the engine and MuJoCo
+    "$nb_venv/bin/python" -I -c 'import app.engine_cli, mujoco' </dev/null >/dev/null 2>&1
+}
+
+nb_plan() {
+    # Decided before anything is downloaded, so a disk too small for the install stops here with the numbers, not
+    # part way through unpacking uv. Re-running the line on a finished install downloads nothing and needs no space.
+    nb_reuse=no
+    if [ -f "$nb_venv/.complete" ]; then
+        if nb_venv_starts; then
+            nb_reuse=yes
+            return 0
+        fi
+        # A renamed home or account leaves the Python's own paths pointing at the old place: build it again.
+        nb_say "Engine $nb_version is installed but its Python no longer starts (was its folder moved or renamed?), so installing it again."
+    fi
+    nb_free_space "$nb_home"
+}
+
+nb_make_python() {
+    if [ "${nb_os:-}" != Darwin ]; then
+        "$nb_uv" venv --no-config --no-project --managed-python --python "$nb_python" "$nb_venv" </dev/null
+        return
+    fi
+    # On a Mac uv runs install_name_tool on a new Python. That /usr/bin tool asks to install Apple's Command Line
+    # Tools on a Mac without them, and writes Apple's tool cache outside this folder on one with them. The patch
+    # matters only for building native extensions, which the engine never does (--no-build), so uv gets an empty
+    # PATH for this one step and its warning about the patch is left out.
+    mkdir "$nb_tmp/no-tools"
+    nb_made=yes
+    PATH="$nb_tmp/no-tools" "$nb_uv" venv --no-config --no-project --managed-python --python "$nb_python" \
+        "$nb_venv" </dev/null >"$nb_tmp/venv.out" 2>&1 || nb_made=no
+    grep -v 'Failed to patch the install name of the dynamic library' "$nb_tmp/venv.out" || true
+    [ "$nb_made" = yes ]
+}
+
+nb_install_packages() {
+    if [ "$nb_reuse" = yes ]; then
+        nb_say "Engine $nb_version is already installed; checking it again."
+        return 0
+    fi
+    rm -rf "$nb_venv"
+    nb_fetch "$nb_tmp/engine.lock" "$nb_lock_sha" "$nb_base/engine-$nb_version.lock"
+    nb_say "Installing Python $nb_python and the engine's packages (about 400 MB, once)..."
+    nb_make_python \
+        || { rm -rf "$nb_venv"; nb_die "Python $nb_python could not be installed (see the lines above)."; }
+    "$nb_uv" pip install --no-config --python "$nb_venv/bin/python" --require-hashes --no-build \
+        --compile-bytecode -r "$nb_tmp/engine.lock" </dev/null \
+        || { rm -rf "$nb_venv"; nb_die "installing the engine's packages failed (see the lines above). Your installed engine, if any, was not changed."; }
+}
+
+nb_check() {
+    nb_say "Checking the engine on this computer: OpenGL, the two robot models it starts with (about 70 MB on disk, downloaded the first time), one drawing..."
+    env NIMBOTICS_HOME="$nb_home" "$nb_venv/bin/python" -I -m app.engine_cli --check </dev/null \
+        || nb_die "the engine's self-check failed (the reason is just above). Fix that, then run this installer again; it will be quick. Your installed engine, if any, was not changed."
+    : >"$nb_venv/.complete"
+}
+
+nb_write_launcher() {
+    # Written beside the old one and renamed over it, so the switch is one atomic step on every system.
+    mkdir -p "$nb_bin"
+    {
+        printf '#!/bin/sh\n# Starts the Nimbotics engine %s. Written by its installer; running the installer again replaces it.\n' "$nb_version"
+        # shellcheck disable=SC2016 # the launcher, not this script, expands NIMBOTICS_HOME
+        printf 'if [ -z "${NIMBOTICS_HOME:-}" ]; then NIMBOTICS_HOME=%s; fi\n' "$(nb_quote "$nb_home")"
+        printf 'export NIMBOTICS_HOME\n'
+        printf 'exec %s -I -m app.engine_cli "$@"\n' "$(nb_quote "$nb_venv/bin/python")"
+    } >"$nb_tmp/launcher"
+    chmod 755 "$nb_tmp/launcher"
+    mv -f "$nb_tmp/launcher" "$nb_bin/nimbotics-engine"
+}
+
+nb_home_lock() { # prints free, or busy while an engine holds <home>/engine.lock (as engine_cli does, on any port)
+    # shellcheck disable=SC2016 # Python code, not shell
+    "$nb_venv/bin/python" -I -c '
+import fcntl, os, sys
+path = os.path.join(sys.argv[1], "engine.lock")
+if not os.path.exists(path):
+    print("free"); sys.exit(0)
+with open(path, "a+") as held:
+    try:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("busy"); sys.exit(0)
+print("free")
+' "$nb_home" </dev/null 2>&1 || true
+}
+
+nb_prune() {
+    # Only after the switch. The port check at the start sees an engine on 17860; one started with --port is seen
+    # by its lock, and then the old copies stay (that engine may still be running from one of them).
+    for nb_old in "$nb_root"/tmp.*; do # left by an install that was killed
+        if [ -d "$nb_old" ] && [ "$nb_old" != "$nb_tmp" ]; then rm -rf "$nb_old"; fi
+    done
+    nb_lock_state=$(nb_home_lock)
+    if [ "$nb_lock_state" != free ]; then
+        nb_say "Note: an engine is still running from $nb_home, so older copies were kept. Run this again after stopping it to remove them."
+    else
+        for nb_old in "$nb_root/versions"/* "$nb_root/uv"/*; do
+            [ -d "$nb_old" ] || continue
+            case "$nb_old" in "$nb_venv" | "${nb_uv%/*}") continue ;; esac
+            rm -rf "$nb_old" || nb_say "Note: could not remove the old copy $nb_old; it is safe to delete by hand."
+        done
+    fi
+    rm -rf "$UV_CACHE_DIR"
+}
+
+nb_finish() {
+    nb_say ""
+    nb_say "The Nimbotics engine $nb_version is installed in $nb_home."
+    nb_say "Your shell files and PATH were not changed. Runs and files you make are kept in $nb_home."
+    nb_say "Start it any time by pasting this into a terminal:"
+    nb_say "    $(nb_quote "$nb_bin/nimbotics-engine")"
+    nb_say "It runs until you press Ctrl+C or close the window. To update, run the install command again."
+    nb_say "To remove it: curl --proto '=https' --tlsv1.2 -fsSL $nb_base/uninstall.sh | sh"
+}
+
+nb_cleanup() {
+    [ -z "${nb_tmp:-}" ] || rm -rf "$nb_tmp"
+    [ "${nb_locked:-no}" = no ] || rm -rf "$nb_lock"
+}
+
+nb_start_engine() {
+    [ "$nb_start" = yes ] && [ -t 1 ] || return 0
+    nb_say ""
+    nb_say "Starting the engine now. Open the Lab at $nb_site/lab once it says it is ready."
+    nb_cleanup
+    trap - EXIT HUP INT TERM
+    cd "$HOME" || cd /
+    exec "$nb_bin/nimbotics-engine" </dev/null
+}
+
+nb_main() {
+    set -eu
+    umask 022
+    nb_pins
+    nb_options "$@"
+    nb_platform
+    nb_paths
+    command -v curl >/dev/null 2>&1 || nb_die "curl is needed. Install it (for example: sudo apt-get install curl) and run this again."
+    command -v tar >/dev/null 2>&1 || nb_die "tar is needed. Install it and run this again."
+    if nb_engine_running; then
+        nb_die "a Nimbotics engine is running on this computer. Stop it (Ctrl+C in its window), then run this again."
+    fi
+    [ -d "$nb_home" ] || { mkdir -p "${nb_home%/*}" && mkdir -m 700 "$nb_home"; }
+    trap nb_cleanup EXIT
+    # dash runs no EXIT trap when a signal kills it, so each signal exits on purpose (HUP: the window was closed).
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    nb_take_lock
+    nb_claim_root
+    nb_tmp=$(mktemp -d "$nb_root/tmp.XXXXXX")
+    cd "$nb_tmp"
+    nb_clean_env
+    nb_plan
+    nb_get_uv
+    nb_install_packages
+    nb_check
+    nb_write_launcher
+    nb_prune
+    nb_finish
+    nb_start_engine
+}
+
+nb_main "$@" --end-of-script

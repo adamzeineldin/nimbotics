@@ -399,7 +399,7 @@ def normalize(model_file: Path, dest: Path, tool_hint: str | None, replace_servo
         notes.append("Added a floor and lights.")
     spec.meshdir = _relative_dir(spec.meshdir, model_file.parent, dest)
     spec.texturedir = _relative_dir(spec.texturedir, model_file.parent, dest)
-    (dest / SCENE_FILE).write_text(spec.to_xml())
+    (dest / SCENE_FILE).write_text(spec.to_xml(), encoding="utf-8")
     tool_name = model.body(tool).name
     mount = _mount(_compile(_load_spec(dest / SCENE_FILE)), tool_name)
     if mount is not None:
@@ -441,7 +441,7 @@ def describe_model(model_file: Path, dest: Path) -> tuple[mujoco.MjModel, list[s
         notes.append("Added a floor and lights for its picture.")
     spec.meshdir = _relative_dir(spec.meshdir, model_file.parent, dest)
     spec.texturedir = _relative_dir(spec.texturedir, model_file.parent, dest)
-    (dest / SCENE_FILE).write_text(spec.to_xml())
+    (dest / SCENE_FILE).write_text(spec.to_xml(), encoding="utf-8")
     return _compile(_load_spec(dest / SCENE_FILE)), notes
 
 

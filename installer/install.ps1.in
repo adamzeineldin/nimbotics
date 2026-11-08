@@ -1,0 +1,287 @@
+# Installs the Nimbotics engine @@ENGINE_VERSION@@ for this Windows user, with no administrator rights.
+# NOT YET SUPPORTED: this script has never run on Windows. It is parsed in tests, nothing more, and must not be linked
+# from the site until a clean Windows 11 machine has installed with it and run a simulation.
+#
+#   irm @@RELEASE_BASE@@/install.ps1 | iex
+#
+# It downloads uv and Python, then the engine and every package it needs, each checked against a SHA-256 written
+# below or in the checked lock file, into %USERPROFILE%\.nimbotics\engine. It checks that the engine can draw a robot
+# on this computer and only then switches %USERPROFILE%\.nimbotics\bin\nimbotics-engine.cmd to the new version. It
+# never changes PATH. Run it again to update; your runs and files are never touched.
+#
+# Everything happens in functions and the only top-level command is the last line, so a download cut short runs
+# nothing. It never calls `exit`, because it runs inside your own window through iex and exit would close it.
+# Plain ASCII with no byte order mark: Windows PowerShell 5.1 may misread anything else.
+
+function Get-NbPins {
+    $uvVersion = '0.13.6'
+    @{
+        Version = '@@ENGINE_VERSION@@'
+        Base = '@@RELEASE_BASE@@'
+        LockSha = '@@LOCK_SHA256@@'
+        UvVersion = $uvVersion
+        UvUrl = "https://releases.astral.sh/github/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip"
+        UvFallback = "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip"
+        UvSha = 'a2a8820d5eea32f08ef467ef3b7f66883a9b076d5737a2fc2fbb5f458d1bb50f'
+        Python = '3.13.18'
+        Port = 17860
+        Site = 'https://nimbotics.net'
+        NeedMb = 1024
+        Mark = '.nimbotics-engine'
+        # MuJoCo needs the Microsoft Visual C++ runtime, which neither Python nor the packages bring.
+        VcDlls = @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+        VcUrl = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'
+    }
+}
+
+function Test-NbComputer($Pins) {
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        throw 'This computer limits PowerShell (Constrained Language mode), so the installer cannot run. Ask whoever manages it.'
+    }
+    if ($PSVersionTable.PSVersion.Major -lt 5) { throw 'PowerShell 5 or newer is needed.' }
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'This installer is for Windows. On a Mac or Linux use install.sh.' }
+    if ([Environment]::OSVersion.Version.Major -lt 10) { throw 'Windows 10 or newer is needed.' }
+    # A 32-bit PowerShell on 64-bit Windows reports x86 here and the real machine in PROCESSOR_ARCHITEW6432.
+    $arch = $env:PROCESSOR_ARCHITEW6432
+    if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
+    if ($arch -ne 'AMD64') { throw "There is no engine for Windows on $arch. MuJoCo publishes 64-bit Intel and AMD Windows builds only." }
+    $system = Join-Path $env:SystemRoot 'System32'
+    $missing = @($Pins.VcDlls | Where-Object { -not (Test-Path -LiteralPath (Join-Path $system $_)) })
+    if ($missing.Count -gt 0) {
+        throw "The Microsoft Visual C++ runtime is missing ($($missing -join ', ')). Install it from $($Pins.VcUrl), then run this again."
+    }
+}
+
+function Get-NbPaths($Pins) {
+    $home_ = $env:NIMBOTICS_HOME
+    if (-not $home_) { $home_ = Join-Path $HOME '.nimbotics' }
+    if (-not [IO.Path]::IsPathRooted($home_)) { throw "NIMBOTICS_HOME must be a full path (it is $home_)." }
+    # Compared as full paths, so a home spelled with \. or a doubled separator cannot pass for a folder of its own.
+    $home_ = [IO.Path]::GetFullPath($home_).TrimEnd('\', '/')
+    $userHome = [IO.Path]::GetFullPath($HOME).TrimEnd('\', '/')
+    if (-not $home_ -or $home_ -eq $userHome -or $home_ -eq [IO.Path]::GetPathRoot($home_).TrimEnd('\', '/')) {
+        throw 'NIMBOTICS_HOME must be a folder of its own, not a drive or your home folder itself.'
+    }
+    $root = Join-Path $home_ 'engine'
+    @{
+        Home = $home_
+        Root = $root
+        Bin = Join-Path $home_ 'bin'
+        Venv = Join-Path $root "versions\$($Pins.Version)"
+        Uv = Join-Path $root "uv\$($Pins.UvVersion)\uv.exe"
+    }
+}
+
+function Test-NbEngineRunning([int]$Port) {
+    # No proxy, a short timeout, and any failure means no engine.
+    try {
+        $request = [Net.WebRequest]::Create("http://127.0.0.1:$Port/api/health")
+        $request.Proxy = $null
+        $request.Timeout = 2000
+        $response = $request.GetResponse()
+        try { $text = (New-Object IO.StreamReader($response.GetResponseStream())).ReadToEnd() }
+        finally { $response.Close() }
+        return ($text -match '"mode"\s*:\s*"engine"')
+    } catch {
+        return $false
+    }
+}
+
+function Test-NbFreeSpace([string]$Folder, [int]$NeedMb) {
+    try {
+        $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Folder))
+        $freeMb = [math]::Floor($drive.AvailableFreeSpace / 1MB)
+    } catch {
+        Write-Host "Note: could not check the free disk space; the install needs about $NeedMb MB."
+        return
+    }
+    if ($freeMb -lt $NeedMb) { throw "The install needs about $NeedMb MB free on $($drive.Name), and only $freeMb MB is free." }
+}
+
+function Use-NbEnvironment([hashtable]$Set) {
+    # Changes this window's environment for the install and returns what to put back afterwards.
+    $names = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' } | ForEach-Object { $_.Name })
+    $names += @('VIRTUAL_ENV', 'CONDA_PREFIX', 'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONUSERBASE')
+    $names += @($Set.Keys)
+    $saved = @{}
+    foreach ($name in ($names | Sort-Object -Unique)) {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    foreach ($name in $Set.Keys) { [Environment]::SetEnvironmentVariable($name, $Set[$name], 'Process') }
+    return $saved
+}
+
+function Restore-NbEnvironment([hashtable]$Saved) {
+    foreach ($name in $Saved.Keys) { [Environment]::SetEnvironmentVariable($name, $Saved[$name], 'Process') }
+}
+
+function Get-NbFile([string]$Dest, [string]$Sha, [string]$Url, [string]$Fallback) {
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Dest
+    } catch {
+        if (-not $Fallback) { throw "Could not download $Url ($($_.Exception.Message)). Check your internet connection and run this again." }
+        Write-Host 'Trying another address for the same file...'
+        try { Invoke-WebRequest -UseBasicParsing -Uri $Fallback -OutFile $Dest }
+        catch { throw "Could not download $Url or $Fallback. Check your internet connection and run this again." }
+    }
+    $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $Dest).Hash.ToLowerInvariant()
+    if ($got -ne $Sha) {
+        throw "Checksum mismatch for $Url (expected $Sha, got $got). Nothing was installed and your installed engine, if any, was not changed."
+    }
+}
+
+function Invoke-NbNative([string]$Exe) {
+    # $args holds the rest. PS 5.1 turns a native program's stderr into errors under Stop, so test the exit code instead.
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $Exe @args 2>&1 | ForEach-Object { Write-Host $_ } }
+    finally { $ErrorActionPreference = $saved }
+    if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($Exe)) failed with exit code $LASTEXITCODE (see the lines above)." }
+}
+
+function Install-NbUv($Pins, $Paths, [string]$Tmp) {
+    if (Test-Path -LiteralPath $Paths.Uv) { return }
+    Write-Host "Downloading uv $($Pins.UvVersion) (the tool that installs Python and the packages)..."
+    $zip = Join-Path $Tmp 'uv.zip'
+    Get-NbFile $zip $Pins.UvSha $Pins.UvUrl $Pins.UvFallback
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $Tmp 'uv')
+    $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Paths.Uv)
+    Move-Item -Force -LiteralPath (Join-Path $Tmp 'uv\uv.exe') -Destination $Paths.Uv
+}
+
+function Enter-NbRoot($Pins, $Paths) {
+    # The mark tells uninstall.ps1 that this folder is the installer's to delete, so it is written only into a folder
+    # the installer made (or one that is empty). Never into someone's own folder that happens to be called engine.
+    $mark = Join-Path $Paths.Root $Pins.Mark
+    if ((Test-Path -LiteralPath $Paths.Root) -and -not (Test-Path -LiteralPath $mark)) {
+        if (@(Get-ChildItem -Force -LiteralPath $Paths.Root).Count -gt 0) {
+            throw "$($Paths.Root) already exists and was not made by this installer, so nothing was changed. Move it, or choose another folder with NIMBOTICS_HOME."
+        }
+    }
+    $null = New-Item -ItemType Directory -Force -Path $Paths.Root
+    if (-not (Test-Path -LiteralPath $mark)) { $null = New-Item -ItemType File -Path $mark }
+}
+
+function Test-NbVenvStarts($Paths) {
+    # A renamed home or account leaves the Python's own paths pointing at the old place.
+    $py = Join-Path $Paths.Venv 'Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py)) { return $false }
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $py -I -c 'import app.engine_cli, mujoco' 2>&1 | Out-Null; return ($LASTEXITCODE -eq 0) }
+    catch { return $false }
+    finally { $ErrorActionPreference = $saved }
+}
+
+function Install-NbPackages($Pins, $Paths, [string]$Tmp) {
+    if (Test-Path -LiteralPath (Join-Path $Paths.Venv '.complete')) {
+        if (Test-NbVenvStarts $Paths) {
+            Write-Host "Engine $($Pins.Version) is already installed; checking it again."
+            return
+        }
+        Write-Host "Engine $($Pins.Version) is installed but its Python no longer starts (was its folder moved or renamed?), so installing it again."
+    }
+    Test-NbFreeSpace $Paths.Home $Pins.NeedMb
+    if (Test-Path -LiteralPath $Paths.Venv) { Remove-Item -Recurse -Force -LiteralPath $Paths.Venv }
+    $lock = Join-Path $Tmp 'engine.lock'
+    Get-NbFile $lock $Pins.LockSha "$($Pins.Base)/engine-$($Pins.Version).lock" ''
+    Write-Host "Installing Python $($Pins.Python) and the engine's packages (about 400 MB, once)..."
+    try {
+        Invoke-NbNative $Paths.Uv python install --no-config --no-bin --no-registry $Pins.Python
+        Invoke-NbNative $Paths.Uv venv --no-config --no-project --managed-python --python $Pins.Python $Paths.Venv
+        $py = Join-Path $Paths.Venv 'Scripts\python.exe'
+        Invoke-NbNative $Paths.Uv pip install --no-config --python $py --require-hashes --no-build --compile-bytecode -r $lock
+    } catch {
+        Remove-Item -Recurse -Force -LiteralPath $Paths.Venv -ErrorAction SilentlyContinue
+        throw "Installing the engine's packages failed: $($_.Exception.Message) Your installed engine, if any, was not changed."
+    }
+}
+
+function Test-NbEngine($Paths) {
+    Write-Host 'Checking the engine on this computer: OpenGL, the two robot models it starts with (about 70 MB on disk, downloaded the first time), one drawing...'
+    $py = Join-Path $Paths.Venv 'Scripts\python.exe'
+    try { Invoke-NbNative $py -I -m app.engine_cli --check }
+    catch {
+        throw "The engine's self-check failed (the reason is just above). Fix that, then run this installer again; it will be quick. Your installed engine, if any, was not changed."
+    }
+    $null = New-Item -ItemType File -Force -Path (Join-Path $Paths.Venv '.complete')
+}
+
+function Write-NbLauncher($Pins, $Paths) {
+    # Paths relative to the launcher itself (%~dp0), so the file stays ASCII whatever the user's folder is called.
+    $null = New-Item -ItemType Directory -Force -Path $Paths.Bin
+    $launcher = Join-Path $Paths.Bin 'nimbotics-engine.cmd'
+    $lines = @(
+        '@echo off',
+        "rem Starts the Nimbotics engine $($Pins.Version). Written by its installer; running the installer again replaces it.",
+        'setlocal',
+        'if not defined NIMBOTICS_HOME set "NIMBOTICS_HOME=%~dp0.."',
+        "`"%~dp0..\engine\versions\$($Pins.Version)\Scripts\python.exe`" -I -m app.engine_cli %*"
+    )
+    [IO.File]::WriteAllText("$launcher.new", (($lines -join "`r`n") + "`r`n"), (New-Object Text.ASCIIEncoding))
+    Move-Item -Force -LiteralPath "$launcher.new" -Destination $launcher
+    return $launcher
+}
+
+function Remove-NbOldCopies($Paths, [string]$Tmp) {
+    # Only after the switch, and never while an engine runs on its port (checked at the start). Windows may hold a
+    # file open (antivirus scans, or an engine started with --port), so a failure here only leaves an old copy behind.
+    $stale = @(Get-ChildItem -LiteralPath $Paths.Root -Directory -Filter 'tmp-*' | Where-Object { $_.FullName -ne $Tmp })
+    foreach ($folder in $stale) { Remove-Item -Recurse -Force -LiteralPath $folder.FullName -ErrorAction SilentlyContinue }
+    $keep = @($Paths.Venv, (Split-Path -Parent $Paths.Uv))
+    foreach ($folder in @('versions', 'uv')) {
+        $parent = Join-Path $Paths.Root $folder
+        if (-not (Test-Path -LiteralPath $parent)) { continue }
+        $old = @(Get-ChildItem -LiteralPath $parent -Directory | Where-Object { $keep -notcontains $_.FullName })
+        foreach ($copy in $old) {
+            try { Remove-Item -Recurse -Force -LiteralPath $copy.FullName }
+            catch { Write-Host "Note: could not remove the old copy $($copy.FullName); it is safe to delete by hand." }
+        }
+    }
+    Remove-Item -Recurse -Force -LiteralPath (Join-Path $Paths.Root 'cache') -ErrorAction SilentlyContinue
+}
+
+function Install-NimboticsEngine {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'   # the progress bar makes PS 5.1 downloads very slow
+    $pins = Get-NbPins
+    Test-NbComputer $pins
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $paths = Get-NbPaths $pins
+    if (Test-NbEngineRunning $pins.Port) {
+        throw 'A Nimbotics engine is running on this computer. Stop it (Ctrl+C in its window), then run this again.'
+    }
+    Enter-NbRoot $pins $paths
+    $tmp = Join-Path $paths.Root ('tmp-' + [Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Force -Path $tmp
+    $saved = Use-NbEnvironment @{
+        UV_PYTHON_INSTALL_DIR = (Join-Path $paths.Root 'python')
+        UV_CACHE_DIR = (Join-Path $paths.Root 'cache')
+        TMP = $tmp
+        TEMP = $tmp
+        NIMBOTICS_HOME = $paths.Home
+    }
+    $old = Get-Location
+    try {
+        Set-Location -LiteralPath $tmp     # so a uv.toml or .python-version in the user's folder is never read
+        Install-NbUv $pins $paths $tmp
+        Install-NbPackages $pins $paths $tmp
+        Test-NbEngine $paths
+        $launcher = Write-NbLauncher $pins $paths
+        Remove-NbOldCopies $paths $tmp
+    } finally {
+        Set-Location -LiteralPath $old
+        Restore-NbEnvironment $saved
+        Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+    }
+    Write-Host ''
+    Write-Host "The Nimbotics engine $($pins.Version) is installed in $($paths.Home)."
+    Write-Host "Your PATH was not changed. Runs and files you make are kept in $($paths.Home)."
+    Write-Host 'Start it any time by pasting this into PowerShell:'
+    Write-Host "    & `"$launcher`""
+    Write-Host 'It runs until you press Ctrl+C or close the window. To update, run the install command again.'
+    Write-Host "Then open the Lab at $($pins.Site)/lab."
+}
+
+try { Install-NimboticsEngine } catch { Write-Host "Nimbotics install stopped: $($_.Exception.Message)" -ForegroundColor Red }

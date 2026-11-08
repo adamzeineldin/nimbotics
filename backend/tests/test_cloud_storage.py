@@ -55,7 +55,7 @@ def test_postgres_urls_use_psycopg(given, expected):
 
 
 def test_sqlite_path_still_works(tmp_path):
-    assert database_url(tmp_path / "r.db") == f"sqlite:///{tmp_path / 'r.db'}"
+    assert database_url(tmp_path / "r.db").render_as_string() == f"sqlite:///{tmp_path / 'r.db'}"
     reg = Registry(tmp_path / "nested" / "r.db")
     assert reg.list_runs() == []
 

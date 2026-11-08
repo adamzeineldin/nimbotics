@@ -16,7 +16,7 @@ def load_datasets(root: Path = REAL_DIR) -> dict[str, RealDataset]:
     """Every imported dataset, validated. Files are produced by scripts/import_real_data.py."""
     out: dict[str, RealDataset] = {}
     for f in sorted(root.glob("*.json")):
-        ds = RealDataset.model_validate_json(f.read_text())
+        ds = RealDataset.model_validate_json(f.read_text(encoding="utf-8"))
         out[ds.source.dataset_id] = ds
     return out
 

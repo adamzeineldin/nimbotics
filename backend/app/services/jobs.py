@@ -17,18 +17,21 @@ from typing import Any, TypeVar
 
 import mujoco
 
-from app.models.run import RunEvent, RunRecord, RunStatus, RunType
+from app.models.run import TERMINAL_STATUSES, RunEvent, RunRecord, RunStatus, RunType
 from app.models.sharing import initial_visibility
 from app.services import storage
 from app.services.live import LIVE
 from app.services.registry import Registry, utcnow
-from app.services.render import FrameSink
+from app.services.render import FrameSink, RenderUnavailable
 from app.services.robot_adapter import RobotAdapter
 from app.services.robot_catalog import get_robot_decl
 from app.services.scene import build_model
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
+# A run still in progress when its engine stopped (Ctrl+C, a closed window, a kill) is failed at the next start (D110).
+INTERRUPTED_MESSAGE = "The engine stopped before this run finished"
+UNFINISHED_PAGE = 200
 
 
 class SimulationWorker:
@@ -159,9 +162,34 @@ def run_guarded(
     registry.save_run(registry.get_run(run_id).model_copy(update={"started_at": utcnow()}))
     try:
         return body(ctx)
+    except RenderUnavailable as exc:
+        # Not a physics result: the Lab words this as the computer's problem, not the robot's (describe.ts).
+        log.error("Run %s could not record video: %s", run_id, exc)
+        return ctx.finish(False, "Run stopped: the video could not be recorded on this computer", error=str(exc))
     except Exception as exc:  # noqa: BLE001 - recorded on the run, then surfaced via API
         log.exception("Run %s crashed", run_id)
         return ctx.finish(False, f"Run crashed: {type(exc).__name__}", error=str(exc))
     finally:
         LIVE.clear(run_id)
         storage.push_run_files_later(run_id)
+
+
+def _unfinished_run_ids(registry: Registry) -> list[str]:
+    ids: list[str] = []
+    while page := registry.list_runs(exclude_statuses=TERMINAL_STATUSES, limit=UNFINISHED_PAGE, offset=len(ids)):
+        ids.extend(run.run_id for run in page)
+    return ids
+
+
+def fail_interrupted_runs(registry: Registry) -> list[str]:
+    """Mark every run that never finished as failed, with INTERRUPTED_MESSAGE. Returns their ids.
+
+    Only an engine calls this, at start and before any new run, and only one engine uses a home (engine_cli's lock),
+    so nothing listed can still be running. A failed run never creates a skill.
+    """
+    ids = _unfinished_run_ids(registry)
+    for run_id in ids:
+        now = utcnow()
+        registry.append_event(run_id, RunEvent(at=now, status="failed", message=INTERRUPTED_MESSAGE),
+                              finished_at=now, error=INTERRUPTED_MESSAGE)
+    return ids

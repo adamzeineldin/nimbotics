@@ -6,6 +6,7 @@ simulation worker) and close it when done.
 
 from __future__ import annotations
 
+import ctypes
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,9 +16,34 @@ import mujoco
 import numpy as np
 from PIL import Image
 
-from app.config import RENDER_EFFECTS, RENDER_HEIGHT, RENDER_WIDTH, VIDEO_FPS
+from app.config import MODE, RENDER_EFFECTS, RENDER_HEIGHT, RENDER_WIDTH, VIDEO_FPS
 
 FrameSink = Callable[[np.ndarray], None]
+# How a missing or broken OpenGL shows up when a Renderer is made (seen in the audit on Linux without GL libraries).
+# A frame larger than the model's offscreen buffer raises ValueError instead, and stays a programming error.
+GL_FAILURES = (mujoco.FatalError, AttributeError, ImportError, OSError, RuntimeError, ctypes.ArgumentError)
+
+
+class RenderUnavailable(RuntimeError):
+    """OpenGL could not be started, so no video can be recorded. Not a physics result (D110)."""
+
+
+def render_unavailable_message(exc: BaseException, mode: str) -> str:
+    """The run's error when no Renderer can be made. Only an engine runs on the reader's own computer."""
+    cause = f"{type(exc).__name__}: {exc}"
+    if mode == "engine":
+        return (f"This computer could not start OpenGL to record the run's video ({cause}). Nothing was simulated "
+                "wrongly. Stop the engine and start it again: it checks OpenGL when it starts and says what to "
+                "install.")
+    return (f"The server could not record this run's video, because OpenGL would not start there ({cause}). This is "
+            "not a physics result.")
+
+
+def _open_renderer(model: mujoco.MjModel, height: int, width: int) -> mujoco.Renderer:
+    try:
+        return mujoco.Renderer(model, height, width)
+    except GL_FAILURES as exc:
+        raise RenderUnavailable(render_unavailable_message(exc, MODE)) from exc
 
 
 @dataclass(frozen=True)
@@ -43,7 +69,7 @@ class FrameRecorder:
         on_frame: FrameSink | None = None,
     ) -> None:
         self.model = model
-        self.renderer = mujoco.Renderer(model, height, width)
+        self.renderer = _open_renderer(model, height, width)
         self.camera = mujoco.MjvCamera()
         self.camera.lookat[:] = view.lookat
         self.camera.distance = view.distance

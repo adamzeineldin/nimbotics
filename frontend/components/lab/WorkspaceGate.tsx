@@ -17,10 +17,11 @@ interface WorkspaceGateProps {
  * Mount it only once the visitor has asked for work, because it may contact the engine.
  */
 export function WorkspaceGate({ children, compact = false }: WorkspaceGateProps) {
-  const { workspace, recheck } = useWorkspace();
+  const { workspace, reason, recheck } = useWorkspace();
   if (!workspace) return <Loading label="Finding where this can run…" />;
   if (workspace.kind === "none") {
-    return compact ? <EngineNeededNote onRecheck={recheck} /> : <EngineNeeded onRecheck={recheck} />;
+    return compact ? <EngineNeededNote reason={reason} onRecheck={recheck} />
+      : <EngineNeeded reason={reason} onRecheck={recheck} />;
   }
   if (workspace.kind === "engine") return <BackendProvider base={workspace.base}>{children}</BackendProvider>;
   return <>{children}</>;

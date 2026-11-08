@@ -28,13 +28,16 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `rm -rf ../.e2e-split-engine && cd ../backend && ${BLANK} NIMBOTICS_LIBRARY_URL=${SITE_API} .venv/bin/python -m app.engine_cli --port 7862 --home ../.e2e-split-engine`,
+      // The checkout's own models, named explicitly: an engine's default is to download them into its home (D110).
+      command: `rm -rf ../.e2e-split-engine && cd ../backend && ${BLANK} NIMBOTICS_LIBRARY_URL=${SITE_API} NIMBOTICS_MENAGERIE_DIR="$PWD/app/data/menagerie" .venv/bin/python -m app.engine_cli --port 7862 --home ../.e2e-split-engine`,
       url: `${ENGINE}/api/health`,
       timeout: 180_000,
       reuseExistingServer: false,
     },
     {
-      command: `NEXT_DIST_DIR=.next-split NEXT_PUBLIC_API_BASE=${SITE_API} NEXT_PUBLIC_ENGINE_BASE=${ENGINE} npx next build && NEXT_DIST_DIR=.next-split npx next start -p 3012 -H 127.0.0.1`,
+      // Built as if the installer were published, so the tests check its lines; the default e2e site checks the
+      // source steps a build without the flag shows (lib/engineInstall.ts, D113).
+      command: `NEXT_DIST_DIR=.next-split NEXT_PUBLIC_ENGINE_INSTALLER=published NEXT_PUBLIC_API_BASE=${SITE_API} NEXT_PUBLIC_ENGINE_BASE=${ENGINE} npx next build && NEXT_DIST_DIR=.next-split npx next start -p 3012 -H 127.0.0.1`,
       url: "http://127.0.0.1:3012",
       timeout: 240_000,
       reuseExistingServer: false,

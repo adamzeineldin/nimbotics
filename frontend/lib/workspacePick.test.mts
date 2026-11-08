@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { isLoopbackBase, pickWorkspace, resolveUrl, siteSimulates, type HealthLike } from "./workspacePick.ts";
 
 const SITE = "https://nimbotics.net";
-const ENGINE = "http://localhost:7860";
+const ENGINE = "http://localhost:17860";
 const full = { mode: "full", capabilities: { simulate: true } };
 const library = { mode: "library", capabilities: { simulate: false } };
 const engine = { mode: "engine", capabilities: { simulate: true } };

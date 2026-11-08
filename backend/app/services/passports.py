@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
 from datetime import UTC, datetime
-from functools import lru_cache
-from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -21,6 +18,7 @@ from app.models.robot import (
     WorkspaceEstimate,
 )
 from app.services.kinematics import make_seeds, solve_ik
+from app.services.model_hash import model_dir_hash  # noqa: F401 - everyone else imports it from here
 from app.services.robot_adapter import RobotAdapter
 from app.services.robot_catalog import RobotDecl
 from app.services.scene import resting_self_contacts
@@ -29,16 +27,6 @@ WORKSPACE_SAMPLES = 3000
 WORKSPACE_POINTS_KEPT = 400
 IK_PROBES = 24
 IK_SEEDS_PER_PROBE = 4
-
-
-@lru_cache(maxsize=8)
-def model_dir_hash(model_dir: Path) -> str:
-    """sha256 over every file in the model directory (paths + bytes), sorted."""
-    digest = hashlib.sha256()
-    for path in sorted(p for p in model_dir.rglob("*") if p.is_file() and ".git" not in p.parts):
-        digest.update(str(path.relative_to(model_dir)).encode())
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
 
 
 def sample_workspace(adapter: RobotAdapter, seed: int, n: int = WORKSPACE_SAMPLES) -> tuple[
