@@ -1,5 +1,5 @@
 import type {
-  BlogPost, BlogPostInput, DesignResult, ExecuteOn, ExperienceCapsule, LearningCheck, LibrarianMode, LibraryReport,
+  BlogPost, BlogPostInput, DesignResult, ExecuteOn, ExperienceCapsule, LearningCheck,
   LinkStatus, NewToken, PullResult, ReasoningMode, RedirectLink, ShareResult,
   PublicUser, RobotSummary, RunEvent, RunRecord, ScoutPlan, SharedKind, UploadResult, Visibility, VisibilityPlan,
 } from "./types";
@@ -175,21 +175,6 @@ export function startTransfer(
       execute_on: executeOn, publish,
     }),
   }, base);
-}
-
-/** Replay a recorded real-robot episode in MuJoCo on `robotId` (optionally also on URSim). */
-export function startRealReplay(
-  datasetId: string, episodeIndex: number, robotId: string, executeOn: ExecuteOn = "none",
-): Promise<RunRecord> {
-  return apiFetch<RunRecord>("/api/real-data/replays", {
-    method: "POST",
-    body: JSON.stringify({ dataset_id: datasetId, episode_index: episodeIndex, robot_id: robotId, execute_on: executeOn }),
-  });
-}
-
-/** Organize the published registry into a stored Library Report (never edits skills). */
-export function createLibraryReport(provider: LibrarianMode): Promise<LibraryReport> {
-  return apiFetch<LibraryReport>("/api/library/reports", { method: "POST", body: JSON.stringify({ provider }) });
 }
 
 const TERMINAL = new Set(["succeeded", "failed"]);

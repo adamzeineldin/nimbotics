@@ -19,7 +19,7 @@ from app.services.kinematics import solve_ik
 from app.services.robot_adapter import RobotAdapter
 from app.services.scene import OBSTACLE_PREFIX
 from app.services.simulation import interpolate_path, screen_path
-from app.services.task_scene import base_to_task, task_to_base, to_vec3
+from app.services.task_scene import task_to_base
 
 DEFAULT_CLEARANCES = (0.04, 0.08, 0.12)
 DENSIFY_STEP_M = 0.02
@@ -199,7 +199,3 @@ def evaluate_candidate(
         ),
         tuple(tuple(float(v) for v in q) for q in q_path),
     )
-
-
-def base_waypoints_to_task(points: list[np.ndarray], placement: Placement) -> list[Vec3]:
-    return [to_vec3(base_to_task(p, placement)) for p in points]

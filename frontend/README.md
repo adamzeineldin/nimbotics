@@ -1,36 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Nimbotics website
 
-## Getting Started
+Next.js 16 (App Router) and Tailwind 4. Next.js 16 differs from older versions: read
+`node_modules/next/dist/docs/` before using an API you have not used here (see [AGENTS.md](AGENTS.md)).
 
-First, run the development server:
+From the repo root, `make dev` starts this site on http://localhost:3000 with the backend on :8000. On its own:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run dev     # dev server
+npm run build   # production build
+npm run lint    # eslint
+npm test        # unit tests in lib/**/*.test.mts (node --test)
+npx playwright test                                   # e2e/ (prefer `make e2e` from the root)
+npx playwright test -c playwright.split.config.ts     # e2e-split/: library site + real engine
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Settings (read at build time)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Default | What it does |
+|---|---|---|
+| `NEXT_PUBLIC_API_BASE` | `http://localhost:8000` | the site's own backend (full or library mode) |
+| `NEXT_PUBLIC_ENGINE_BASE` | `http://localhost:17860` | where the Lab looks for a local engine when the site does not simulate |
+| `NEXT_PUBLIC_ENGINE_INSTALLER` | unset | set to `published` only once an engine release exists; until then /engine shows the source steps |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Where things are
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `app/`: routes (Library, Lab, Blog, How it works, /engine, /present, sign-in, robots, skills, history).
+- `components/`: UI by feature (`lab/`, `library/`, `run/`, `transfer/`, `hood/`, `how/`, …), shared bits in `ui.tsx`.
+- `lib/`: API client (`api.ts`), backend/engine selection (`backend.tsx`, `engineReach.ts`), types, formatters.
+- `scripts/`: `screenshots.mjs` (refreshes `assets/screenshots/`) and `og-image.mjs`.

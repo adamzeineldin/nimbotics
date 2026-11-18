@@ -7,6 +7,7 @@ sender says about who, where or how public is believed: owner, `started_by`, `co
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import uuid
@@ -28,6 +29,8 @@ from app.services import storage
 from app.services.registry import Registry, run_scene_id
 from app.services.robot_catalog import ROBOTS
 from app.services.task_families import known_scene
+
+log = logging.getLogger(__name__)
 
 RUN_ID = re.compile(r"run_\d{8}_\d{6}_[0-9a-f]{6}")
 SKILL_ID = re.compile(r"skill_[a-z0-9_]{1,80}")
@@ -248,5 +251,21 @@ def store_bundle(registry: Registry, bundle: Bundle, user: User, artifact_dir: P
         raise ImportRefused(409, {"code": "id_taken", "message": "The Library already holds something with this id."}) from exc
     finally:
         shutil.rmtree(partial, ignore_errors=True)
-    storage.push_run_files_later(run.run_id)
+    _store_files_now(registry, folder, run.run_id, capsule.skill_id)
     return ImportResult(run_id=run.run_id, skill_id=capsule.skill_id)
+
+
+def _store_files_now(registry: Registry, folder: Path, run_id: str, skill_id: str) -> None:
+    """Upload the run's files before answering: a host may stop the server once it has answered, and its disk
+    goes with it (Cloud Run). Records come first, so a lost id race can never overwrite another run's files;
+    when the store fails they are removed again and the share can simply be retried."""
+    try:
+        storage.push_dir(folder, storage.safe_key(storage.ARTIFACTS_PREFIX, "runs", run_id))
+    except storage.StoreError as exc:
+        log.error("Import of run %s refused: its files could not be stored: %s", run_id, exc)
+        registry.delete_skill(skill_id)
+        registry.delete_run(run_id)
+        shutil.rmtree(folder, ignore_errors=True)
+        raise ImportRefused(503, {"code": "store_unavailable",
+                                  "message": "The Library could not store the run's files just now, so nothing "
+                                             "was saved. Try sharing again in a minute."}) from exc

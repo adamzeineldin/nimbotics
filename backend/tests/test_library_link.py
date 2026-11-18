@@ -13,9 +13,11 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import boto3
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from moto import mock_aws
 
 from app.api import auth as auth_api
 from app.api import deps, imports as imports_api, link as link_api, password_auth, tokens as tokens_api
@@ -23,7 +25,7 @@ from app.config import ARTIFACT_DIR
 from app.main import create_app
 from app.models.skill import ExperienceCapsule
 from app.models.verification import Verification
-from app.services import library_link
+from app.services import library_link, storage
 from app.services.library_link import make_bundle, pull_links_absolute
 from app.services.registry import Registry, utcnow
 from tests import factories
@@ -232,6 +234,47 @@ def test_imported_files_land_in_the_run_folder_of_the_library(world, alice, lear
     assert _send(world["site"], alice.token(), _zip(run, capsule)).status_code == 201
     folder = imports_api.ARTIFACT_DIR / "runs" / run["run_id"]
     assert sorted(p.name for p in folder.iterdir()) == sorted(Path(v).name for v in run["artifacts"].values())
+
+
+class _DownStore:
+    """A file store that refuses every upload, as R2 does when it cannot be reached."""
+
+    def put(self, key: str, path: Path) -> None:
+        raise storage.StoreError(f"Could not store {key}: unreachable")
+
+
+def test_imported_files_are_in_the_bucket_before_the_import_answers(world, alice, learned, monkeypatch):
+    # A host that stops the server once it has answered (Cloud Run) never runs an upload queued for later.
+    monkeypatch.setattr(storage, "push_artifact_later", lambda path: None)
+    with mock_aws():
+        client = boto3.client("s3", region_name="us-east-1")
+        client.create_bucket(Bucket="nimbotics-import-test")
+        previous = storage.use_store(storage.ObjectStore(client, "nimbotics-import-test"))
+        try:
+            run, capsule = _fresh(*_real_bundle(world, learned))
+            assert _send(world["site"], alice.token(), _zip(run, capsule)).status_code == 201
+            prefix = f"artifacts/runs/{run['run_id']}/"
+            stored = {o["Key"] for o in client.list_objects_v2(Bucket="nimbotics-import-test", Prefix=prefix)
+                      .get("Contents", [])}
+        finally:
+            storage.use_store(previous)
+    assert stored == {prefix + Path(v).name for v in run["artifacts"].values()}
+
+
+def test_an_import_whose_files_cannot_be_stored_saves_nothing(world, alice, learned):
+    previous = storage.use_store(_DownStore())
+    try:
+        run, capsule = _fresh(*_real_bundle(world, learned))
+        refused = _send(world["site"], alice.token(), _zip(run, capsule))
+    finally:
+        storage.use_store(previous)
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["code"] == "store_unavailable"
+    assert _site_registry(world).get_run(run["run_id"]) is None
+    assert _site_registry(world).get_skill(capsule["skill_id"]) is None
+    assert not (imports_api.ARTIFACT_DIR / "runs" / run["run_id"]).exists()
+    # Nothing half-saved blocks the same share once the store is back.
+    assert _send(world["site"], alice.token(), _zip(run, capsule)).status_code == 201
 
 
 def test_an_imported_skill_goes_public_with_the_existing_control(world, alice, learned):

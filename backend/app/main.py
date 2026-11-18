@@ -19,8 +19,10 @@ from app.api import (
 from app.api import billing as billing_api
 from app.artifact_files import ArtifactFiles
 from app.canonical_host import WwwRedirect
-from app.config import ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, LIBRARY_URL, MODE, PUBLIC_URL, SITE_ORIGIN, WEB_DIR
+from app.config import (ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, LIBRARY_URL, MODE, ORIGIN_SECRET, PUBLIC_URL,
+                        SITE_ORIGIN, WEB_DIR)
 from app.modes import ENGINE_HOSTS, EngineOriginGuard, Mode, cors_origin_regex, parse_mode, simulates
+from app.origin_secret import OriginSecretGuard
 from app.services import storage
 from app.services.billing.settings import BillingSettings, load_billing
 from app.services.billing.store import BillingStore
@@ -76,6 +78,7 @@ def create_app(
     web_dir: Path | None = WEB_DIR, public_url: str | None = PUBLIC_URL, mode: str | None = MODE,
     site_origin: str = SITE_ORIGIN, library_client: httpx.Client | None = None,
     billing: BillingSettings | None = None, stripe_transport: httpx.BaseTransport | None = None,
+    origin_secret: str | None = ORIGIN_SECRET,
 ) -> FastAPI:
     server_mode: Mode = parse_mode(mode)
     app = FastAPI(title="Nimbotics", version=engine_version(), lifespan=lifespan)
@@ -127,6 +130,9 @@ def create_app(
     app.mount("/artifacts", ArtifactFiles(directory=ARTIFACT_DIR), name="artifacts")
     if web_dir is not None:
         mount_web(app, web_dir)
+    # Added last, so it runs first: nothing else answers a request that skipped Cloudflare (D119).
+    if origin_secret and server_mode != "engine":
+        app.add_middleware(OriginSecretGuard, secret=origin_secret)
     return app
 
 

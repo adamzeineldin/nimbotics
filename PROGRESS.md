@@ -1035,3 +1035,20 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
   dummy test key showed the card's signed-out, test-mode and cancelled states. Signing in, a real Checkout and a real
   webhook were **not** tried: there are no Stripe keys yet.
 - Not done: Stripe account, product and keys; a live test with the Stripe CLI; deploying.
+
+## Cleanup and docs refresh ✅ (2026-11-17, branch only, not deployed)
+
+- Removed dead code nothing imported: `RunStepper.tsx`, `transfer/RunStory.tsx`, `transfer/TaskSketch.tsx`, the
+  `TaskSketch`/`PlacementSketch` views left in `hood/Sketches.tsx`, `baseInTask` in `lib/placement.ts`, the
+  `startRealReplay` and `createLibraryReport` API wrappers (their backend routes stay), `base_waypoints_to_task` in
+  `route_planner.py`, and an unused import in `test_verifier.py`.
+- Removed `docs/SUBMISSION.md` (the hackathon checklist; the hackathon ended 2026-11-10).
+- README rewritten for the library/engine split, the installer, the verifier and Nimbotics Cloud; ARCHITECTURE.md
+  gains a Library/engine section; KNOWN_LIMITATIONS.md drops the Hugging Face line and adds engine/billing limits;
+  `frontend/README.md` replaces the create-next-app text; `.env.example` lists the mode, engine, verifier, billing and
+  URSim settings it was missing.
+- Local only (all gitignored): deleted 3,188 `* 2*` sync copies in build folders, 102 `.DS_Store` files and the stale
+  `agentnet_backend.egg-info`.
+- Checked: `make test` 769 passed, 1 skipped (767 in the first run, with data folders in a scratch folder); `make smoke` 10 of 10 PASS; `npm test`
+  41 passed; `npm run lint` and `tsc --noEmit` clean. `make e2e` was not re-run. Running test_transfer.py before
+  test_discover_api.py fails one test (the session test database keeps the published UR5e skill); suite order passes.

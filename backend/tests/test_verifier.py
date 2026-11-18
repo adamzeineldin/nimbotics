@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import deps, verifications as verifications_api
+from app.api import verifications as verifications_api
 from app.main import create_app
 from app.models.run import RunRecord
 from app.models.skill import ExperienceCapsule

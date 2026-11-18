@@ -1,10 +1,37 @@
-# Architecture (M6)
+# Architecture
+
+## Library and engine (D104 to D118)
 
 ```
-Next.js Control Center ──HTTP/SSE──▶ FastAPI ──submit──▶ Simulation worker (1 thread)
-  Home / Lab / Library               api/robots, runs        scene → RobotAdapter → IK → execute_path → render
-                                       │                                   │
-                                       └──── Registry (SQLite: passports, runs) ◀──┘   artifacts/ (MP4, PNG)
+ Browser (nimbotics.net pages)
+    │ reads, sign-in, sharing             │ every simulation
+    ▼                                     ▼
+ Library server  (NIMBOTICS_MODE=library)   nimbotics-engine  (NIMBOTICS_MODE=engine, 127.0.0.1:17860)
+   Postgres + S3/R2 (or SQLite + folders)      SQLite + local folders, its own robot models
+   public skills, robots, blog, accounts       Simulation worker (1 thread) — see below
+   /api/cloud feed, /api/imports  ◀──token──── pull skills / share runs (paid when billing is on)
+   /api/verifications  ◀──────────────────── make verify (re-runs public skills, posts verdicts)
+   /api/billing  ◀──▶ Stripe (off unless NIMBOTICS_BILLING=stripe)
+```
+
+- One backend, three modes ([backend/app/modes.py](../backend/app/modes.py)). `full` does everything on one server
+  (local dev and the current live site). `library` never simulates and answers simulation routes with a pointer to
+  the engine. `engine` answers only `localhost`/`127.0.0.1` Host headers, lets the hosted site's origin call it, and
+  refuses state-changing requests from other origins (`EngineOriginGuard`).
+- The website decides where each run goes from the two `/api/health` answers (`NEXT_PUBLIC_API_BASE` and
+  `NEXT_PUBLIC_ENGINE_BASE`); a `library` site sends everything that simulates to the engine (D105, D106).
+- An engine links to the Library with a personal token, pulls public skills, and shares runs labelled with where
+  they ran (D107). Billing gates the feed and sharing, never browsing (D117, D118).
+- The installer (`installer/`) builds a release that installs uv, a pinned Python and the engine wheel, then fetches
+  the pinned robot models with hash checks (D109 to D115).
+
+## Simulation core
+
+```
+Website ──HTTP/SSE──▶ FastAPI (full or engine) ──submit──▶ Simulation worker (1 thread)
+                        api/robots, runs, skills…            scene → RobotAdapter → IK → execute_path → render
+                          │                                            │
+                          └──── Registry (passports, runs, skills) ◀───┘   artifacts/ (MP4, PNG)
 ```
 
 - **scene.py** builds the MJCF with `MjSpec`: Menagerie scene + Nimbotics TCP site (if needed) +
@@ -18,7 +45,7 @@ Next.js Control Center ──HTTP/SSE──▶ FastAPI ──submit──▶ Sim
 - Run status vocabulary: `queued → profiling → retrieving → checking → proposing → planning →
   simulating → selecting → executing → verifying → publishing → succeeded | failed`.
 
-## Skill discovery (M2)
+## Skill discovery
 
 ```
 generate_task(seed) ─▶ TaskSpec (task frame) ─▶ world_scene(placement) ─▶ MjSpec model
@@ -34,7 +61,7 @@ generate_task(seed) ─▶ TaskSpec (task frame) ─▶ world_scene(placement) �
  POST /api/skills {run_id} ─▶ publish_from_run ─▶ skills table (lineage via parent_skill_id)
 ```
 
-## Cross-robot transfer (M3)
+## Cross-robot transfer
 
 ```
 POST /api/transfers {source_skill_id, target_robot_id, scene_seed?}
@@ -48,7 +75,7 @@ POST /api/transfers {source_skill_id, target_robot_id, scene_seed?}
   executing / verifying  → adaptation capsule draft (parent_skill_id, lineage) → POST /api/skills
 ```
 
-## Collective Imagination + reasoning (M4)
+## Collective Imagination and reasoning
 
 ```
 evaluate_all (target kinematics) ─▶ ReasoningContext (task, capsule, both passports, kinematic results, prior)
@@ -61,7 +88,7 @@ evaluate_all (target kinematics) ─▶ ReasoningContext (task, capsule, both pa
   results.reasoning: provider used, calls, tokens, cost, offline expected selection, changed_selection_vs_offline
 ```
 
-## Evaluation (M6)
+## Evaluation
 
 ```
 benchmark.run_benchmark

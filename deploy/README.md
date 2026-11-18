@@ -18,7 +18,71 @@ When the image is built, the following happen:
 When the container starts, it copies the registry to a writable location. New runs last until the container
 restarts.
 
-## Always-on server (replaces the codespace)
+## Google Cloud Run (free tier, replaces the server)
+
+Simulations run in each person's engine now, so the hosted site is only the website and the Library: sign-in,
+Stripe, the cloud feed and sharing (D104, D117). That needs no URSim, no robot models and no OpenGL. `deploy/library.Dockerfile`
+builds just that (`NIMBOTICS_MODE=library`) for Cloud Run, which runs it only while visitors are there and stays
+inside Google's monthly free tier at this site's traffic (about 2 million requests, 180,000 vCPU-seconds and 360,000
+GiB-seconds a month at the time of writing; check Google's pricing page). Postgres (Neon) and R2 stay as they are.
+
+What changes for visitors: the first page after a quiet spell waits a few seconds while Cloud Run starts the server.
+Stripe retries webhooks, so a cold start never loses a payment. A shared run bundle can be at most 32 MB, which is also
+Cloud Run's request limit, so a bundle right at that size may be refused by Google rather than with the Library's own
+message.
+
+What the image refuses (`deploy/library_start.sh`): starting without Postgres, R2, the session secret, the public
+address or `NIMBOTICS_ORIGIN_SECRET`. Its disk is gone after every stop, so a Library on SQLite would lose every
+account and subscription. A shared run's files are in R2 before the share is answered (D119).
+
+1. **A Google Cloud project** with billing turned on (Google asks for a card even for the free tier). In **Billing →
+   Budgets & alerts**, add a $1 budget so any charge emails you. Then sign in: `gcloud auth login`.
+2. **Deploy.** Pick a region next to the Neon database (Neon's dashboard names it; for AWS us-east-1/us-east-2 use
+   `us-east4` or `us-east1`). With the old server still running, so its settings can be copied:
+
+   ```bash
+   deploy/cloudrun.sh first <project-id> <region> root@<server-ip>
+   ```
+
+   It builds the image from the last commit, checks that it refuses to start without settings, pushes it to Artifact
+   Registry, and deploys the `nimbotics` service with the server's settings plus a new `NIMBOTICS_ORIGIN_SECRET`. The
+   live site is untouched: nimbotics.net still points at the server. Note the service address it prints
+   (`https://nimbotics-<…>.run.app`); opening it shows "This address is not the Nimbotics site", which is correct.
+3. **Point nimbotics.net at Cloud Run** (Cloudflare dashboard, nimbotics.net zone):
+   - **Zero Trust → Networks → Tunnels → nimbotics → Public hostnames:** delete `nimbotics.net` and
+     `www.nimbotics.net`. The site is down from here until the next step is saved, so do both together.
+   - **DNS → Records:** add `CNAME nimbotics.net → nimbotics-<…>.run.app` and `CNAME www → nimbotics-<…>.run.app`,
+     both **Proxied** (orange cloud).
+   - **SSL/TLS → Overview:** Full (strict). The run.app address has a valid Google certificate.
+4. **Rules → Origin Rules → Create rule:** when Hostname is in `nimbotics.net www.nimbotics.net`, set **Host Header**
+   to `nimbotics-<…>.run.app`. Cloud Run routes by that name and answers 404 for any other.
+5. **Rules → Transform Rules → Modify Request Header → Create rule:** for all incoming requests, **Set static**
+   header `x-nimbotics-origin` to the service's `NIMBOTICS_ORIGIN_SECRET` (the `first` step prints how to show it).
+   This is how the server knows a request came through Cloudflare: its run.app address is public, and a caller who
+   skipped Cloudflare could otherwise forge the visitor address that the password limit counts.
+6. **Check**, then retire the server:
+
+   ```bash
+   curl -s https://nimbotics.net/api/health
+   ```
+
+   It should print `"mode":"library"`. Then check that the run.app address prints the refusal, and that signing in,
+   the /engine page's Nimbotics Cloud card and an engine's Library pull all work. Stop the old server's containers
+   with `ssh root@<server-ip> 'docker rm -f nimbotics nimbotics-tunnel'` (`vps.sh start` there brings them back) and
+   delete it in the Hetzner console once
+   the site has run well for a few days. Until then, putting the tunnel hostnames back (and deleting the two CNAMEs)
+   is the way back.
+
+Later deploys build the last commit and keep the service's settings:
+
+```bash
+deploy/cloudrun.sh update <project-id> <region>
+```
+
+To change a setting: `gcloud run services update nimbotics --region <region> --update-env-vars KEY=value`. Settings
+are plain environment variables on the service, visible to anyone with access to the Google Cloud project.
+
+## Always-on server (the previous host)
 
 The codespace's free hours cover about 30 hours a month. Running it past that costs about $0.36 an hour (~$260 a
 month always on). A small server runs the same image all the time for a fraction of that (D103). It needs:

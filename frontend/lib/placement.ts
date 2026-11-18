@@ -1,4 +1,4 @@
-import type { Placement, Vec3 } from "./types";
+import type { Placement } from "./types";
 
 /** Where the task origin sits relative to the robot, in the robot's own frame (+x = in front of it): the arm's
  * mount for an uploaded robot carried by another body, otherwise the base. A catalog arm gives its translation. */
@@ -13,10 +13,4 @@ export function taskOffset(p: Placement): [number, number] {
 /** How far in front of the robot (its mount or base) the task origin is placed, in metres. */
 export function inFront(p: Placement): number {
   return taskOffset(p)[0];
-}
-
-/** The robot's base (or mount) in the task frame, on the task's floor. */
-export function baseInTask(p: Placement): Vec3 {
-  const [ox, oy] = taskOffset(p);
-  return [-ox, -oy, 0];
 }
