@@ -72,7 +72,7 @@ function UpdateAndRemove() {
         <p>To update a copy run from the source code, stop the engine and run:</p>
         <Command command={ENGINE_GUIDE.update} label="Update command" />
         <p>
-          To remove it, delete the <Path>agentnet</Path> folder. Its runs, videos, robots, log and settings are
+          To remove it, delete the <Path>nimbotics</Path> folder. Its runs, videos, robots, log and settings are
           in <Path>{ENGINE_HOME}</Path>; delete that folder too if you no longer want them.
         </p>
       </>

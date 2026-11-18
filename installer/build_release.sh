@@ -10,14 +10,14 @@
 #   --test-render  point the scripts and the lock at file://<out> and let curl read file:// ('=https,file'), so a
 #                  local test install can use the folder. check_release.py then runs in test mode. Never publish it.
 #   --base URL     the release address; default
-#                  https://github.com/adamzeineldin/agentnet/releases/download/engine-v<version>
+#                  https://github.com/adamzeineldin/nimbotics/releases/download/engine-v<version>
 #
 # Writes install.sh, install.ps1, uninstall.sh, uninstall.ps1, engine-<version>.lock, the wheel and SHA256SUMS, then
 # runs check_release.py on them. The lock is uv.lock exported with every hash (the same versions the tests ran
 # against), plus one line naming the wheel at the release address with its SHA-256.
 set -euo pipefail
 
-readonly DEFAULT_BASE_PREFIX="https://github.com/adamzeineldin/agentnet/releases/download/engine-v"
+readonly DEFAULT_BASE_PREFIX="https://github.com/adamzeineldin/nimbotics/releases/download/engine-v"
 readonly PYTHON_FOR_BUILD=3.13
 readonly PROJECT=nimbotics-backend
 readonly EXPORTED=(backend installer)

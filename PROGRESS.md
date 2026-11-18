@@ -1012,3 +1012,9 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
   10 of 10 PASS; `make installer-test` 184 passed; `make e2e` 22 passed (after the upload-folder fix; 1 failed
   before it); `make e2e-split` 18 passed; `npm test` 38 passed; lint and tsc clean. Dev database and its 67 runs
   unchanged before and after.
+
+## Repo and folder renamed to nimbotics ✅ (2026-11-12)
+
+- GitHub repo `adamzeineldin/agentnet` → `adamzeineldin/nimbotics` (`gh repo rename`; old addresses redirect), local
+  folder `Github_Projects/agentnet` → `Github_Projects/nimbotics`, `origin` updated. Copied instructions, the
+  release base and deploy scripts use the new name (D116). The `agentnet-demo` codespace is unchanged.

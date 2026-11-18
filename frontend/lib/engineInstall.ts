@@ -5,7 +5,7 @@
  * Where the installer scripts are published. This release does not exist yet: it is made after the hackathon, and
  * this address is the only place the site names it. Change it here and every command on the site follows.
  */
-export const ENGINE_RELEASE_URL = "https://github.com/adamzeineldin/agentnet/releases/latest/download";
+export const ENGINE_RELEASE_URL = "https://github.com/adamzeineldin/nimbotics/releases/latest/download";
 
 /**
  * True only for a site built with NEXT_PUBLIC_ENGINE_INSTALLER=published. Until the release above exists its address
@@ -37,18 +37,18 @@ export const READ_FIRST_COMMANDS: readonly string[] = [
 /** The engine's default port (backend/app/engine_cli.py). The Lab's own address is ENGINE_BASE in lib/api.ts. */
 export const ENGINE_PORT = 17860;
 
-const REPO_URL = "https://github.com/adamzeineldin/agentnet.git";
+const REPO_URL = "https://github.com/adamzeineldin/nimbotics.git";
 
 /** Running it from the source code (DECISIONS.md D106): the only way until the installer is published. */
 export const SOURCE_STEPS: readonly { what: string; command: string }[] = [
-  { what: "Get the code (needs git and Python 3.11 or newer)", command: `git clone ${REPO_URL} && cd agentnet` },
+  { what: "Get the code (needs git and Python 3.11 or newer)", command: `git clone ${REPO_URL} && cd nimbotics` },
   { what: "Install the engine and the robot models (a few minutes, once)", command: "make backend-deps models PYTHON=python3" },
   { what: "Start it, and leave it running while you use the Lab", command: "make engine" },
 ];
 /** Starting a source copy again later, from the folder the clone made. */
-export const SOURCE_START_COMMAND = "cd agentnet && make engine";
+export const SOURCE_START_COMMAND = "cd nimbotics && make engine";
 /** Updating a source copy: the newest code, then its packages and models. */
-export const SOURCE_UPDATE_COMMAND = "cd agentnet && git pull && make backend-deps models PYTHON=python3";
+export const SOURCE_UPDATE_COMMAND = "cd nimbotics && git pull && make backend-deps models PYTHON=python3";
 
 /** Everything the engine keeps, in the visitor's home folder. */
 export const ENGINE_HOME = "~/.nimbotics";

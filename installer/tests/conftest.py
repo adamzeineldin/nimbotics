@@ -9,7 +9,7 @@ from pathlib import Path
 
 INSTALLER_DIR = Path(__file__).resolve().parent.parent
 VERSION = "0.1.0"
-RELEASE_BASE = f"https://github.com/adamzeineldin/agentnet/releases/download/engine-v{VERSION}"
+RELEASE_BASE = f"https://github.com/adamzeineldin/nimbotics/releases/download/engine-v{VERSION}"
 WHEEL_NAME = f"nimbotics_backend-{VERSION}-py3-none-any.whl"
 LOCK_NAME = f"engine-{VERSION}.lock"
 GOOD_WHEEL_FILES = {

@@ -69,8 +69,11 @@ To change a setting (e.g. a new `MODEL_API_KEY`), edit `/etc/nimbotics/env` on t
 `deploy/codespace.sh start` runs that image on port 7860.
 
 ```bash
-gh codespace create -R adamzeineldin/agentnet -b feat/ursim-execution -m standardLinux32gb --idle-timeout 240m
+gh codespace create -R adamzeineldin/nimbotics -b feat/ursim-execution -m standardLinux32gb --idle-timeout 240m
 ```
+
+The repo was named `agentnet` until 2026-11-12 (D116). A codespace made before then, such as
+`agentnet-demo`, keeps its checkout at `/workspaces/agentnet`; use that path in the commands below for it.
 
 ```bash
 gh codespace ports visibility 7860:public -c <codespace-name>
@@ -106,7 +109,7 @@ returns.
 3. Store each value as a Codespaces secret for this repository (each command prompts for the value):
 
    ```bash
-   gh secret set GITHUB_CLIENT_ID --user --app codespaces --repos adamzeineldin/agentnet
+   gh secret set GITHUB_CLIENT_ID --user --app codespaces --repos adamzeineldin/nimbotics
    ```
 
    Repeat for `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
@@ -114,7 +117,7 @@ returns.
    `nimbotics-runtime` volume):
 
    ```bash
-   gh codespace ssh -c <codespace-name> -- 'bash -lc "docker rm -f nimbotics; cd /workspaces/agentnet && bash deploy/codespace.sh start"'
+   gh codespace ssh -c <codespace-name> -- 'bash -lc "docker rm -f nimbotics; cd /workspaces/nimbotics && bash deploy/codespace.sh start"'
    ```
 
 `deploy/codespace.sh` passes the secrets into the container, sets `NIMBOTICS_PUBLIC_URL` to the codespace link
@@ -137,7 +140,7 @@ Muse plan on the live site, store your Meta Model API key as a Codespaces secret
 key never enters the repository or the page):
 
 ```bash
-gh secret set MODEL_API_KEY --user --app codespaces --repos adamzeineldin/agentnet
+gh secret set MODEL_API_KEY --user --app codespaces --repos adamzeineldin/nimbotics
 ```
 
 Then restart the codespace and recreate the container as in step 4 above. The image uses the
@@ -162,7 +165,7 @@ models fetches them (hash-checked) instead of failing (D97).
 3. Store them as Codespaces secrets (each command prompts for the value):
 
    ```bash
-   gh secret set DATABASE_URL --user --app codespaces --repos adamzeineldin/agentnet
+   gh secret set DATABASE_URL --user --app codespaces --repos adamzeineldin/nimbotics
    ```
 
    Repeat for `NIMBOTICS_S3_ENDPOINT`, `NIMBOTICS_S3_BUCKET`, `NIMBOTICS_S3_ACCESS_KEY_ID`,
@@ -171,7 +174,7 @@ models fetches them (hash-checked) instead of failing (D97).
    the Postgres and S3 libraries):
 
    ```bash
-   gh codespace ssh -c <codespace-name> -- 'bash -lc "cd /workspaces/agentnet && git pull && bash deploy/codespace.sh build"'
+   gh codespace ssh -c <codespace-name> -- 'bash -lc "cd /workspaces/nimbotics && git pull && bash deploy/codespace.sh build"'
    ```
 
 5. While the old site keeps running, copy its Library from the volume into Postgres and R2 with the new image. The
@@ -204,11 +207,11 @@ codespace, Cloudflare provides HTTPS, and visitors no longer see GitHub's "devel
 4. Store the tunnel token and the public address as Codespaces secrets:
 
    ```bash
-   gh secret set CLOUDFLARE_TUNNEL_TOKEN --user --app codespaces --repos adamzeineldin/agentnet
+   gh secret set CLOUDFLARE_TUNNEL_TOKEN --user --app codespaces --repos adamzeineldin/nimbotics
    ```
 
    ```bash
-   gh secret set NIMBOTICS_PUBLIC_URL --user --app codespaces --repos adamzeineldin/agentnet --body https://nimbotics.net
+   gh secret set NIMBOTICS_PUBLIC_URL --user --app codespaces --repos adamzeineldin/nimbotics --body https://nimbotics.net
    ```
 
 5. If sign-in is turned on, change the OAuth apps to the new address: homepage `https://nimbotics.net`,
@@ -217,7 +220,7 @@ codespace, Cloudflare provides HTTPS, and visitors no longer see GitHub's "devel
    URL. Runs are kept on the volume. `codespace.sh start` also starts the `nimbotics-tunnel` container:
 
    ```bash
-   gh codespace ssh -c <codespace-name> -- 'bash -lc "docker rm -f nimbotics; cd /workspaces/agentnet && bash deploy/codespace.sh start"'
+   gh codespace ssh -c <codespace-name> -- 'bash -lc "docker rm -f nimbotics; cd /workspaces/nimbotics && bash deploy/codespace.sh start"'
    ```
 
 7. Check the result: `curl -sI https://nimbotics.net/api/health` should return 200, and
@@ -275,7 +278,7 @@ because the installer's release does not exist yet and its address answers 404 (
 release is published (after 2026-11-10, never before):
 
 1. Check that the release address answers. This must print `200`:
-   `curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/adamzeineldin/agentnet/releases/latest/download/install.sh`
+   `curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/adamzeineldin/nimbotics/releases/latest/download/install.sh`
 2. Then, and only then, add `NEXT_PUBLIC_ENGINE_INSTALLER=published` to the `next build` line in `deploy/Dockerfile`.
 
 ## What this is not

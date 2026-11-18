@@ -10,7 +10,7 @@
 # volume is only a cache, and the server pulls uploaded robot models back from R2 when it starts.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REPO=adamzeineldin/agentnet
+REPO=adamzeineldin/nimbotics
 APP_DIR=/opt/nimbotics
 HEALTH_WAIT_SECONDS=300
 # Settings the site container reads; empty ones are skipped.
