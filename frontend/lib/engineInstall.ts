@@ -10,7 +10,8 @@ export const ENGINE_RELEASE_URL = "https://github.com/adamzeineldin/nimbotics/re
 /**
  * True only for a site built with NEXT_PUBLIC_ENGINE_INSTALLER=published. Until the release above exists its address
  * answers 404, so every install, update and "read the installer" line would fail; a site built without the flag shows
- * the source steps instead (DECISIONS.md D113). Set it only in a build made after the release is published.
+ * a placeholder instead while the Mac app is built (DECISIONS.md D113, D122). Set it only in a build made after the
+ * release is published.
  */
 export function installerPublished(flag: string | undefined): boolean {
   return flag === "published";
@@ -36,19 +37,6 @@ export const READ_FIRST_COMMANDS: readonly string[] = [
 
 /** The engine's default port (backend/app/engine_cli.py). The Lab's own address is ENGINE_BASE in lib/api.ts. */
 export const ENGINE_PORT = 17860;
-
-const REPO_URL = "https://github.com/adamzeineldin/nimbotics.git";
-
-/** Running it from the source code (DECISIONS.md D106): the only way until the installer is published. */
-export const SOURCE_STEPS: readonly { what: string; command: string }[] = [
-  { what: "Get the code (needs git and Python 3.11 or newer)", command: `git clone ${REPO_URL} && cd nimbotics` },
-  { what: "Install the engine and the robot models (a few minutes, once)", command: "make backend-deps models PYTHON=python3" },
-  { what: "Start it, and leave it running while you use the Lab", command: "make engine" },
-];
-/** Starting a source copy again later, from the folder the clone made. */
-export const SOURCE_START_COMMAND = "cd nimbotics && make engine";
-/** Updating a source copy: the newest code, then its packages and models. */
-export const SOURCE_UPDATE_COMMAND = "cd nimbotics && git pull && make backend-deps models PYTHON=python3";
 
 /** Everything the engine keeps, in the visitor's home folder. */
 export const ENGINE_HOME = "~/.nimbotics";
@@ -147,19 +135,16 @@ export function markEngineSeen(storage: SeenStorage | null): void {
 }
 
 /** The commands a visitor is given, by whether the installer is published. */
-export interface EngineGuide {
-  /** True: the one-line installer. False: the source steps. */
-  installer: boolean;
-  /** Starts an engine already set up this way. */
-  start: string;
-  /** Brings it up to date. */
-  update: string;
-}
+export type EngineGuide =
+  /** The one-line installer: how to start an installed engine and how to bring it up to date. */
+  | { installer: true; start: string; update: string }
+  /** Nothing to run yet: the site shows a placeholder while the Mac app is built (D122). No source steps. */
+  | { installer: false; start: null; update: null };
 
 export function engineGuide(published: boolean): EngineGuide {
   return published
     ? { installer: true, start: START_COMMAND, update: INSTALL_COMMAND }
-    : { installer: false, start: SOURCE_START_COMMAND, update: SOURCE_UPDATE_COMMAND };
+    : { installer: false, start: null, update: null };
 }
 
 /** The guide for this build of the site. */

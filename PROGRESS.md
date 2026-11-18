@@ -1082,3 +1082,30 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
   Enterprise-only), so a Worker now fronts the site instead (D120); sign-in limits read the visitor's address it
   sends. `make test` 804 passed, 1 skipped (the folder also held another session's uncommitted robot-profile
   work); Worker tests 5 of 5.
+
+## The engine as a Mac app; the site shows a placeholder instead of `git clone` ✅ local, ⬜ not deployed (2026-11-18)
+
+- Site: a build without `NEXT_PUBLIC_ENGINE_INSTALLER=published` (every build so far) no longer shows the source steps
+  (`git clone`, `make engine`) anywhere. /engine and the Lab show "The engine download is coming soon" instead, and
+  the Lab's messages drop install and terminal wording. The Lab still looks for an engine, so a Mac app being tried
+  on this computer is found. The Mac app is not linked from the site, at the user's request (D122).
+- `make mac-app OUT=<new folder>` (installer/mac/build_app.sh) builds `Nimbotics Engine.app` and a .dmg: a menu-bar
+  app (Swift 6, AppKit) holding Python 3.13.18 and the hash-locked engine packages from the installer's own release
+  build, 334 MB (111 MB .dmg). Menu: status, Open the Lab, Show Runs and Files, Show the Log, Restart, Quit. Signed ad
+  hoc only, so Gatekeeper rejects it on other Macs until it is signed with a Developer ID and notarized.
+- Engine: started by the app (`NIMBOTICS_LAUNCHER=mac-app`) it stops when the app's end of its stdin closes, so a
+  crashed or killed app leaves no engine on the port. Stopping no longer fails when its output pipe is already closed
+  (it used to hang on a broken pipe before telling uvicorn to exit; a closed terminal could do the same).
+- A code review found two high issues (output lines lost at exit or split UTF-8 reads; a quit that could wait
+  forever) and seven medium ones (orphaned engine, `-I` ignoring PYTHON* variables, stale output after a restart,
+  nested alerts, shallow signing, contradictory Lab wording, dead code); all are fixed. Testing then found a quit
+  deadlock on SIGTERM (terminate called inside a main-queue block), also fixed.
+- Checked: on this Mac (macOS 26.6, M4 Max) first start ready in 5 s including the models download, later starts in
+  1.0-1.6 s; a real discover run on Panda and on UR5e succeeded with video; force-kill, SIGTERM and Quit each stop the
+  engine within about a second and leave no process; a library-mode site's Lab found the app's engine. `make test` 840
+  passed, 1 skipped (3 new in test_engine_cli.py, each failing first); `make smoke` 10 of 10 PASS; `make
+  installer-test` 190 passed (6 new in test_mac_app.py); frontend `npm test` 50 passed, `tsc` and `eslint` clean.
+  `make e2e` was not re-run (its /engine test was rewritten for the placeholder).
+- Not done: Developer ID signing and notarization; the app has not been opened on a second Mac or from a quarantined
+  download; no auto-update; no login item; the test build used `--worktree`, so it also holds the folder's other
+  uncommitted work (robot profiles, recording).

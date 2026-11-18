@@ -5,10 +5,10 @@ import { useSyncExternalStore } from "react";
 import { ENGINE_BASE } from "@/lib/api";
 import { browserStorage } from "@/lib/backend";
 import {
-  CURL_INSTALL, ENGINE_GUIDE, INSTALL_COMMAND, READ_FIRST_COMMANDS, SOURCE_STEPS, START_COMMAND, engineSeen,
+  CURL_INSTALL, ENGINE_GUIDE, INSTALL_COMMAND, READ_FIRST_COMMANDS, START_COMMAND, engineSeen,
   visitorPlatform, type VisitorPlatform,
 } from "@/lib/engineInstall";
-import { isSafariUserAgent, reasonMessage, type EngineReason } from "@/lib/engineReach";
+import { isSafariUserAgent, reasonMessage, type EngineReason, type ReasonMessage } from "@/lib/engineReach";
 import { Disclosure } from "../ui";
 
 const noSubscribe = () => () => {};
@@ -62,30 +62,19 @@ function PlatformNote({ platform }: { platform: VisitorPlatform }) {
   return null;
 }
 
-/** Running the engine from the source code, one numbered command per step; `primary` labels its start line. */
-export function SourceSteps({ primary = false }: { primary?: boolean }) {
+/**
+ * Until the installer is published (lib/engineInstall.ts) there is nothing to download: a Mac app is being built and
+ * tested first (DECISIONS.md D122). No source steps here, on purpose: the site does not send visitors to clone the repo.
+ */
+export function EngineComingSoon() {
   return (
-    <ol className="space-y-3 text-left">
-      {SOURCE_STEPS.map((s, i) => (
-        <li key={s.command} className="space-y-1">
-          <p className="text-sm text-ink-2">{i + 1}. {s.what}</p>
-          <Command command={s.command} label={primary && i === SOURCE_STEPS.length - 1 ? "Start command" : undefined} />
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Until the installer is published (lib/engineInstall.ts), the source steps are the way to get an engine. */
-function SourceInstall({ platform }: { platform: VisitorPlatform }) {
-  return (
-    <div className="space-y-3 text-left">
-      <PlatformNote platform={platform} />
+    <div role="note" aria-label="The engine download is coming soon" className="space-y-2 rounded-md bg-panel-2 p-4 text-left">
+      <p className="text-sm font-medium text-ink">The engine download is coming soon</p>
       <p className="text-sm text-ink-2">
-        The one-line installer is not published yet. Until it is, run the engine from the source code in a terminal
-        (on a Mac: press ⌘ Space, type Terminal, press Return):
+        We are finishing a Mac app (Apple silicon) that runs the Lab&apos;s simulations on your computer: open it and
+        the Lab finds it by itself, no terminal needed. It is not available to download yet. Until then you can browse
+        every robot, skill and run in the <Link href="/library" className="text-accent hover:underline">Library</Link>.
       </p>
-      <SourceSteps primary />
     </div>
   );
 }
@@ -93,7 +82,7 @@ function SourceInstall({ platform }: { platform: VisitorPlatform }) {
 /** Install for Mac and Linux: one line, the read-first alternative and the note for Linux without curl. */
 export function InstallSteps() {
   const platform = useVisitorPlatform();
-  if (!ENGINE_GUIDE.installer) return <SourceInstall platform={platform} />;
+  if (!ENGINE_GUIDE.installer) return <EngineComingSoon />;
   return (
     <div className="space-y-3 text-left">
       <PlatformNote platform={platform} />
@@ -133,7 +122,7 @@ export function SafariNotice() {
   if (!useSafariBlocks()) return null;
   return (
     <p role="note" className="soft-card p-4 text-sm text-warn">
-      {reasonMessage("blocked", ENGINE_BASE).text} You can still install it from here.
+      {reasonMessage("blocked", ENGINE_BASE).text}{ENGINE_GUIDE.installer && " You can still install it from here."}
     </p>
   );
 }
@@ -141,8 +130,9 @@ export function SafariNotice() {
 /** The steps for a reason that has a command: start (a returning visitor sees one line first) or update. */
 function ReasonCommand({ command }: { command: "start" | "update" }) {
   const seen = useEngineSeen();
+  if (!ENGINE_GUIDE.installer) return <EngineComingSoon />;
   if (command === "update") {
-    return <Command command={ENGINE_GUIDE.update} label={ENGINE_GUIDE.installer ? "Install command" : "Update command"} />;
+    return <Command command={ENGINE_GUIDE.update} label="Install command" />;
   }
   if (!seen) return <InstallSteps />;
   return (
@@ -156,6 +146,38 @@ function ReasonCommand({ command }: { command: "start" | "update" }) {
   );
 }
 
+/**
+ * With nothing to download yet (EngineComingSoon), no message may point at an install line or a terminal: these say
+ * what is wrong without them. The Lab keeps looking, so a Mac app being tested on this computer is still found.
+ */
+const COMING_SOON_WORDS: Partial<Record<EngineReason, { title: string; text: string }>> = {
+  refused: {
+    title: "The Lab runs on your computer",
+    text: "The Lab simulates every motion in MuJoCo before it trusts it. That work runs in the Nimbotics engine on " +
+      "your own computer, and your runs stay there.",
+  },
+  "too-old": {
+    title: "This engine is older than this site",
+    text: "The engine on this computer is too old for this site. Newer versions will come with the Mac app.",
+  },
+  "no-answer": {
+    title: "The engine is not answering",
+    text: "The engine on this computer took too long to answer. If it is still starting, give it a moment; " +
+      "otherwise quit it and open it again.",
+  },
+  "wrong-service": {
+    title: "Something else is using the engine's port",
+    text: "A program on this computer answers where the engine should be, but it is not a Nimbotics engine this site " +
+      "can use. Close that program.",
+  },
+};
+
+function shownMessage(reason: EngineReason | null): ReasonMessage {
+  const message = reasonMessage(reason ?? "refused", ENGINE_BASE);
+  const words = ENGINE_GUIDE.installer ? undefined : COMING_SOON_WORDS[reason ?? "refused"];
+  return words ? { ...message, ...words } : message;
+}
+
 interface EngineNeededProps {
   /** Why no engine can be used; null is read as nothing answering yet. */
   reason: EngineReason | null;
@@ -164,7 +186,7 @@ interface EngineNeededProps {
 
 /** Shown in the Lab when this site does not simulate and no engine it can use answers on this computer. */
 export function EngineNeeded({ reason, onRecheck }: EngineNeededProps) {
-  const message = reasonMessage(reason ?? "refused", ENGINE_BASE);
+  const message = shownMessage(reason);
   return (
     <section aria-label="Start the Nimbotics engine" className="soft-card mx-auto max-w-xl space-y-5 p-8">
       <div className="space-y-2 text-center">
@@ -188,7 +210,7 @@ export function EngineNeeded({ reason, onRecheck }: EngineNeededProps) {
 
 /** The same, in a small space: work asked for inside another page, such as adding a robot in the Library. */
 export function EngineNeededNote({ reason, onRecheck }: EngineNeededProps) {
-  const message = reasonMessage(reason ?? "refused", ENGINE_BASE);
+  const message = shownMessage(reason);
   return (
     <div role="status" className="soft-card space-y-2 p-5 text-sm">
       <p className="font-medium">{message.title}</p>
@@ -197,7 +219,9 @@ export function EngineNeededNote({ reason, onRecheck }: EngineNeededProps) {
         {message.text}
       </p>
       <p className="flex flex-wrap items-center gap-3 text-xs">
-        <Link href="/engine" className="text-accent hover:underline">How to start the engine →</Link>
+        <Link href="/engine" className="text-accent hover:underline">
+          {ENGINE_GUIDE.installer ? "How to start the engine →" : "About the engine →"}
+        </Link>
         <button type="button" onClick={onRecheck} className="text-ink-3 hover:underline">Check again</button>
       </p>
     </div>

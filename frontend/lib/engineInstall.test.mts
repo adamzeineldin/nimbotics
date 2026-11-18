@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   ENGINE_PORT, ENGINE_RELEASE_URL, FREE_SPACE_GB, INSTALL_COMMAND, LINUX_GL_PACKAGES, INSTALL_SCRIPT_URL, MIN_GLIBC, MIN_MACOS,
-  INSTALLER_PUBLISHED, READ_FIRST_COMMANDS, SOURCE_START_COMMAND, SOURCE_STEPS, SOURCE_UPDATE_COMMAND, START_COMMAND,
+  INSTALLER_PUBLISHED, READ_FIRST_COMMANDS, START_COMMAND,
   UNINSTALL_ALL_COMMAND, UNINSTALL_COMMAND, UNINSTALL_SCRIPT_URL, engineGuide, engineSeen, installSizes,
   installerPublished, markEngineSeen, visitorPlatform, type SeenStorage,
 } from "./engineInstall.ts";
@@ -147,20 +147,21 @@ test("the sizes on the page add up from the manifest", () => {
   assert.equal(megabytes(DEFAULT_MODELS_BYTES), 70);
 });
 
-test("the install line is shown only once the release is published; until then the source steps lead", () => {
-  // The release address answers 404 until it is published after 2026-11-10 (DECISIONS.md D113).
+test("the install line is shown only once the release is published; until then nothing to run, no git clone", () => {
+  // The release address answers 404 until it is published (DECISIONS.md D113). Until then the site shows a
+  // placeholder while the Mac app is being built (D122): no commands at all, and nothing that clones the repo.
   assert.equal(installerPublished(undefined), false);
   assert.equal(installerPublished(""), false);
   assert.equal(installerPublished("1"), false);
   assert.equal(installerPublished("published"), true);
-  const source = engineGuide(false);
-  assert.equal(source.installer, false);
-  assert.equal(source.start, SOURCE_START_COMMAND);
-  assert.equal(source.update, SOURCE_UPDATE_COMMAND);
-  assert.doesNotMatch(source.start + source.update, /releases|install\.sh/);
-  assert.ok(SOURCE_STEPS.some((s) => SOURCE_START_COMMAND.endsWith(s.command)), "start repeats the last source step");
+  assert.deepEqual(engineGuide(false), { installer: false, start: null, update: null });
   const installer = engineGuide(true);
   assert.deepEqual(installer, { installer: true, start: START_COMMAND, update: INSTALL_COMMAND });
+});
+
+test("nothing the site exports tells a visitor to clone the repository", async () => {
+  const exported = Object.values(await import("./engineInstall.ts")).map((v) => JSON.stringify(v) ?? "").join(" ");
+  assert.doesNotMatch(exported, /git clone|git pull|\.git\b|make engine/);
 });
 
 test("this checkout is built without the published flag unless a build says so", () => {

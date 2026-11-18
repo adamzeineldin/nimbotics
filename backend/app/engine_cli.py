@@ -11,12 +11,14 @@ import errno
 import json
 import logging
 import os
+import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO
+from typing import IO, BinaryIO
 
 from app.engine_gl import GlUnavailable, choose_gl, gl_environment
 from app.engine_log import EngineLog, log_path, setup_logging
@@ -40,6 +42,9 @@ EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 130
 # Marks a record for the log file only, when the terminal already shows the same words.
 FILE_ONLY = {"file_only": True}
 DEFAULT_SITE = "https://nimbotics.net"
+# Set by the Mac app (installer/mac/EngineApp.swift, D122), which holds the engine's stdin open while it runs.
+LAUNCHER_ENV, MAC_APP_LAUNCHER = "NIMBOTICS_LAUNCHER", "mac-app"
+STDIN_READ_BYTES = 4096
 # Hosted-only settings an engine must not inherit (load_dotenv never overrides a variable already set, even to "").
 HOSTED_ONLY = (
     "DATABASE_URL", "NIMBOTICS_S3_ENDPOINT", "NIMBOTICS_S3_BUCKET", "NIMBOTICS_S3_ACCESS_KEY_ID",
@@ -271,6 +276,54 @@ def refuse_newer_data() -> None:
         engine.dispose()
 
 
+# ------------------------------------------------------------------------------------------------- the Mac app
+
+
+def watches_stdin(environ: Mapping[str, str]) -> bool:
+    """True when the Mac app started this engine: it then stops when the app's end of its stdin closes."""
+    return environ.get(LAUNCHER_ENV) == MAC_APP_LAUNCHER
+
+
+def stop_when_closed(stream: BinaryIO, stop: Callable[[], None]) -> threading.Thread:
+    """Call `stop` once `stream` reaches end of file: the app quit, crashed or was killed, so no engine is orphaned."""
+
+    def watch() -> None:
+        try:
+            while stream.read(STDIN_READ_BYTES):
+                pass
+        except (OSError, ValueError):
+            pass  # a stdin that cannot be read counts as closed
+        stop()
+
+    watcher = threading.Thread(target=watch, name="stdin-watch", daemon=True)
+    watcher.start()
+    return watcher
+
+
+def _say(text: str) -> None:
+    """Print for the terminal or the Mac app, which may already be gone (a closed pipe)."""
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _detach_output() -> None:
+    """Nobody reads stdout or stderr any more: send them to /dev/null, so no later print fails on the closed pipe."""
+    with open(os.devnull, "wb") as null:
+        os.dup2(null.fileno(), sys.stdout.fileno())
+        os.dup2(null.fileno(), sys.stderr.fileno())
+
+
+def _interrupt_self() -> None:
+    log.info("The Mac app that started the engine is gone; stopping.", extra=FILE_ONLY)
+    try:
+        _detach_output()
+    except (OSError, ValueError):
+        pass  # best effort: _say and handle_exit still cope with a closed pipe
+    os.kill(os.getpid(), signal.SIGINT)
+
+
 # ------------------------------------------------------------------------------------------------- serve and check
 
 
@@ -300,10 +353,10 @@ def _serve(sock: socket.socket, home: Path) -> int:
                 print(ready, flush=True)
 
         def handle_exit(self, sig: int, frame: object) -> None:
-            if not self.should_exit:
-                print("Stopping. A run still in progress will be marked as failed the next time the engine starts.",
-                      flush=True)
-            super().handle_exit(sig, frame)
+            first = not self.should_exit
+            super().handle_exit(sig, frame)  # first: a closed terminal or a dead app must never block the stop
+            if first:
+                _say("Stopping. A run still in progress will be marked as failed the next time the engine starts.")
 
     config = uvicorn.Config(app, log_config=None, access_log=False, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S)
     try:
@@ -352,6 +405,8 @@ def _start(args: argparse.Namespace, home: Path, home_file: Mapping[str, str]) -
     if args.check:
         _prepare(home, home_file)
         return run_check(home)
+    if watches_stdin(os.environ):
+        stop_when_closed(sys.stdin.buffer, _interrupt_self)
     sock = check_port(args.port)
     if sock is None:
         print(f"A Nimbotics engine is already running at http://{ENGINE_HOST}:{args.port}. Open the Lab and it "
@@ -411,7 +466,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except EngineStop as stop:
         return _report(stop, opened)
     except KeyboardInterrupt:
-        print("Stopped.", flush=True)
+        _say("Stopped.")
         return EXIT_INTERRUPTED
     except Exception as exc:  # noqa: BLE001 - the whole story goes to the log; the terminal gets one line
         log.exception("The engine stopped because of an unexpected error", extra=FILE_ONLY)

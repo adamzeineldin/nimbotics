@@ -2,11 +2,10 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { CloudPlan } from "@/components/CloudPlan";
 import { ConnectedComputers } from "@/components/ConnectedComputers";
-import { Command, InstallSteps, SafariNotice, SourceSteps } from "@/components/lab/EngineNeeded";
-import { Disclosure } from "@/components/ui";
+import { Command, InstallSteps, SafariNotice } from "@/components/lab/EngineNeeded";
 import {
   ENGINE_GUIDE, ENGINE_HOME, ENGINE_PORT, FREE_SPACE_GB, INSTALL_COMMAND, INSTALL_SCRIPT_URL, LINUX_GL_PACKAGES, MIN_GLIBC,
-  MIN_MACOS, UNINSTALL_ALL_COMMAND, UNINSTALL_COMMAND, installSizes,
+  MIN_MACOS, START_COMMAND, UNINSTALL_ALL_COMMAND, UNINSTALL_COMMAND, installSizes,
 } from "@/lib/engineInstall";
 import {
   ALL_MODELS_BYTES, DEFAULT_MODELS_BYTES, MENAGERIE_MODELS, MENAGERIE_URL, licenceUrl, megabytes,
@@ -65,20 +64,8 @@ function SupportList() {
   );
 }
 
-/** Update and remove, for the installed engine or a source copy (lib/engineInstall.ts, ENGINE_GUIDE). */
+/** Update and remove an engine the installer put in place (lib/engineInstall.ts). */
 function UpdateAndRemove() {
-  if (!ENGINE_GUIDE.installer) {
-    return (
-      <>
-        <p>To update a copy run from the source code, stop the engine and run:</p>
-        <Command command={ENGINE_GUIDE.update} label="Update command" />
-        <p>
-          To remove it, delete the <Path>nimbotics</Path> folder. Its runs, videos, robots, log and settings are
-          in <Path>{ENGINE_HOME}</Path>; delete that folder too if you no longer want them.
-        </p>
-      </>
-    );
-  }
   return (
     <>
       <p>To update, stop the engine and run the install line again. Your runs, robots and connection are kept.</p>
@@ -123,11 +110,11 @@ export default function Page() {
         <h1 className="text-[34px] font-light tracking-[-0.025em]">Run the Lab on your computer</h1>
         <p className="text-[15px] leading-relaxed text-ink-2">
           The Library lives on this site: every robot, skill and run anyone has shared. The Lab&apos;s work, simulating
-          each motion in MuJoCo before it is trusted, runs in the engine on your own computer. Start it, open
-          the <Link href="/lab" className="text-accent hover:underline">Lab</Link>, and the Lab finds it by itself.
+          each motion in MuJoCo before it is trusted, runs in the engine on your own computer. With the engine
+          running, open the <Link href="/lab" className="text-accent hover:underline">Lab</Link>, and the Lab finds it by itself.
         </p>
       </header>
-      <Section title="Install it on a Mac or Linux">
+      <Section title={ENGINE_GUIDE.installer ? "Install it on a Mac or Linux" : "Get the engine"}>
         <SafariNotice />
         <InstallSteps />
         {ENGINE_GUIDE.installer && (
@@ -144,25 +131,29 @@ export default function Page() {
           <p>Every download is checked against a fixed fingerprint (a SHA-256 hash) before it is used.</p>
         </Section>
       )}
-      <Section title="Which computers it runs on">
-        <SupportList />
-      </Section>
-      <Section title="Starting and stopping">
-        <p>Nothing starts by itself. Each time you want the Lab, open a terminal and run:</p>
-        <Command command={ENGINE_GUIDE.start} label="Start command" />
-        <p>
-          It runs while that terminal is open. Press Ctrl+C, close the terminal or restart the computer, and it stops.
-          A run that was still going then shows as failed: &ldquo;The engine stopped before this run finished&rdquo;.
-          Starting it a second time just says it is already running.
-        </p>
-      </Section>
-      <Section title="Updating and removing it">
-        <UpdateAndRemove />
-        <p>
-          Deleting the token on this computer does not disconnect it from your account. If it was connected, press
-          Disconnect next to it under Connected computers below.
-        </p>
-      </Section>
+      {ENGINE_GUIDE.installer && (
+        <>
+          <Section title="Which computers it runs on">
+            <SupportList />
+          </Section>
+          <Section title="Starting and stopping">
+            <p>Nothing starts by itself. Each time you want the Lab, open a terminal and run:</p>
+            <Command command={START_COMMAND} label="Start command" />
+            <p>
+              It runs while that terminal is open. Press Ctrl+C, close the terminal or restart the computer, and it stops.
+              A run that was still going then shows as failed: &ldquo;The engine stopped before this run finished&rdquo;.
+              Starting it a second time just says it is already running.
+            </p>
+          </Section>
+          <Section title="Updating and removing it">
+            <UpdateAndRemove />
+            <p>
+              Deleting the token on this computer does not disconnect it from your account. If it was connected, press
+              Disconnect next to it under Connected computers below.
+            </p>
+          </Section>
+        </>
+      )}
       <Section title="What it does and does not do">
         <ul className="list-disc space-y-1 pl-5">
           <li>It listens only on your own computer (127.0.0.1, port {ENGINE_PORT}). Other machines cannot reach it.</li>
@@ -185,26 +176,23 @@ export default function Page() {
       <Section title="Connected computers">
         <ConnectedComputers />
       </Section>
-      <Section title="If the Lab cannot find it">
-        <ul className="list-disc space-y-1 pl-5">
-          <li>Check that the engine is still running in its terminal, and that it printed its ready line.</li>
-          <li>Safari may not let this site reach the engine. Use Chrome or Firefox for the Lab.</li>
-          <li>Your browser may ask whether this site may reach apps on your computer or your local network. Click
-            Allow: that is how the page talks to the engine. If you refused, allow it again in the site&apos;s settings,
-            from the icon at the left of the address bar.</li>
-          <li>Another program on port {ENGINE_PORT} stops the engine starting; the engine names it when it can.</li>
-          <li>An engine older than this site asks to be updated: {ENGINE_GUIDE.installer ? "run the install line again" : "run the update command above"}.</li>
-          <li>Some browser extensions block sites from reaching your computer. Try without them.</li>
-        </ul>
-      </Section>
+      {ENGINE_GUIDE.installer && (
+        <Section title="If the Lab cannot find it">
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Check that the engine is still running in its terminal, and that it printed its ready line.</li>
+            <li>Safari may not let this site reach the engine. Use Chrome or Firefox for the Lab.</li>
+            <li>Your browser may ask whether this site may reach apps on your computer or your local network. Click
+              Allow: that is how the page talks to the engine. If you refused, allow it again in the site&apos;s settings,
+              from the icon at the left of the address bar.</li>
+            <li>Another program on port {ENGINE_PORT} stops the engine starting; the engine names it when it can.</li>
+            <li>An engine older than this site asks to be updated: run the install line again.</li>
+            <li>Some browser extensions block sites from reaching your computer. Try without them.</li>
+          </ul>
+        </Section>
+      )}
       <Section title="Robot models">
         <ModelCredits />
       </Section>
-      {ENGINE_GUIDE.installer && (
-        <Disclosure summary="Run it from the source code instead" hint="for people working on Nimbotics">
-          <SourceSteps />
-        </Disclosure>
-      )}
     </article>
   );
 }

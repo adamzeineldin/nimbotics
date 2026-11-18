@@ -270,3 +270,57 @@ def test_check_loads_and_draws_a_default_arm(tmp_path: Path):
     assert "Check passed" in done.stdout and "panda_01" in done.stdout
     report = json.loads((tmp_path / "logs" / "check.json").read_text(encoding="utf-8"))
     assert report["robot_id"] == "panda_01" and report["pinned"] is True and report["brightest"] > 0
+
+
+# ------------------------------------------------------------------------------------------------- the Mac app (D122)
+
+
+def test_closing_stdin_stops_an_engine_the_mac_app_started():
+    """The Mac app holds the engine's stdin open; if the app dies, the closed pipe stops the engine (no orphan)."""
+    read_end, write_end = os.pipe()
+    stopped = threading.Event()
+    with os.fdopen(read_end, "rb", buffering=0) as stream:
+        watcher = engine_cli.stop_when_closed(stream, stopped.set)
+        time.sleep(0.05)
+        assert not stopped.is_set(), "it must wait while the app holds the pipe"
+        os.write(write_end, b"anything the app might send\n")
+        time.sleep(0.05)
+        assert not stopped.is_set(), "only end of file stops it"
+        os.close(write_end)
+        watcher.join(timeout=2)
+    assert stopped.is_set()
+
+
+def test_only_the_mac_app_turns_on_the_stdin_watch():
+    assert engine_cli.watches_stdin({"NIMBOTICS_LAUNCHER": "mac-app"})
+    assert not engine_cli.watches_stdin({})
+    assert not engine_cli.watches_stdin({"NIMBOTICS_LAUNCHER": "terminal"})
+
+
+def test_an_engine_whose_app_died_stops_even_though_its_output_is_gone(tmp_path: Path):
+    """The app's death closes the engine's stdout as well as its stdin: the stop must not fail on a broken pipe."""
+    port = _free_port()
+    env = {**os.environ, "NIMBOTICS_HOME": str(tmp_path / "home"), "NIMBOTICS_LAUNCHER": "mac-app",
+           "NIMBOTICS_MENAGERIE_DIR": str(MENAGERIE_DIR)}
+    child = subprocess.Popen([sys.executable, "-I", "-B", "-u", "-c",
+                              f"import sys; sys.path.insert(0, {str(BACKEND)!r}); from app.engine_cli import main; "
+                              f"sys.exit(main(['--port', '{port}']))"],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                             cwd=tmp_path)
+    try:
+        deadline = time.monotonic() + START_TIMEOUT_S
+        while time.monotonic() < deadline:
+            try:
+                if httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=1).status_code == 200:
+                    break
+            except httpx.TransportError:
+                time.sleep(0.3)
+        else:
+            pytest.fail("the engine did not start")
+        child.stdout.close()  # the app is gone: nobody reads its output any more...
+        child.stdin.close()  # ...and its end of stdin closes
+        assert child.wait(timeout=15) in (0, 130)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()

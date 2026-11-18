@@ -36,6 +36,10 @@
 
 - The library/engine split, the installer and billing are on a branch and not deployed; the live site is a `full` build.
 - No engine release has been published, so the one-line installer is hidden (`NEXT_PUBLIC_ENGINE_INSTALLER`).
+- The Mac app (`make mac-app`, D122) is built locally only and not offered on the site; the site shows a "coming soon"
+  placeholder instead of any install steps. The app is signed ad hoc (no Developer ID, not notarized), so another Mac
+  must allow it once under System Settings > Privacy & Security. Apple silicon only; it has run on macOS 26 only.
+- The app downloads the default robot models on first start, as the CLI does (D109), so a first start needs the network.
 - The installer has been run on macOS 26 arm64 and in Linux containers only. Nothing has run on Windows (install.ps1 is
   checked for parsing only), on an Intel Mac, or on a Linux desktop with a GPU.
 - Billing has been tested against a fake Stripe only: no real Checkout, webhook or Customer Portal session yet.

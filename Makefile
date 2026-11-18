@@ -3,7 +3,7 @@ PYTHON ?= python3.13
 DEMO_ENV := NIMBOTICS_DB_PATH=$(CURDIR)/backend/app/data/demo/nimbotics.db NIMBOTICS_ARTIFACT_DIR=$(CURDIR)/backend/app/data/demo/artifacts \
 	DATABASE_URL= NIMBOTICS_S3_BUCKET=
 
-.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine verify e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down release-local installer-test
+.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine verify e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down release-local mac-app installer-test
 
 setup: backend-deps models frontend-deps ## one-time install
 
@@ -48,6 +48,10 @@ verify: ## re-run public skills from engines and post verdicts (needs NIMBOTICS_
 release-local: ## build an engine release into OUT (a new folder outside the repo); publishes nothing. ARGS="--worktree --test-render" for a local test build
 	$(if $(OUT),,$(error OUT=<new folder outside the repo> is required))
 	installer/build_release.sh --out "$(OUT)" $(ARGS)
+
+mac-app: ## build "Nimbotics Engine.app" and its .dmg into OUT (a new folder outside the repo); publishes nothing. ARGS="--worktree" to include uncommitted work
+	$(if $(OUT),,$(error OUT=<new folder outside the repo> is required))
+	installer/mac/build_app.sh --out "$(OUT)" $(ARGS)
 
 installer-test: ## the installer's own tests (fake uv and Python; downloads nothing)
 	backend/.venv/bin/python -m pytest -p no:cacheprovider -q installer/tests
