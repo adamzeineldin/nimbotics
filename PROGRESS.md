@@ -1052,3 +1052,28 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
 - Checked: `make test` 769 passed, 1 skipped (767 in the first run, with data folders in a scratch folder); `make smoke` 10 of 10 PASS; `npm test`
   41 passed; `npm run lint` and `tsc --noEmit` clean. `make e2e` was not re-run. Running test_transfer.py before
   test_discover_api.py fails one test (the session test database keeps the published UR5e skill); suite order passes.
+
+## Hosted site to Google Cloud Run ✅ code, ⬜ not deployed (2026-11-17, branch only)
+
+- `deploy/library.Dockerfile`: website + Library API only (`NIMBOTICS_MODE=library`), no URSim, models or OpenGL;
+  478 MB instead of the URSim image. `deploy/library_start.sh` refuses to start without Postgres, R2, the session
+  secret, the public address and the origin secret. `deploy/cloudrun.sh build|first|update` builds the last commit for
+  amd64, checks the image refuses to start without settings, pushes to Artifact Registry (two newest images kept,
+  about 5 cents a month over the free 0.5 GB) and deploys scale-to-zero, 1 vCPU / 1 GiB, one instance.
+- Shares (`POST /api/imports`) now upload their files to R2 before answering; a store failure saves nothing and
+  answers 503 `store_unavailable` (D119). New `NIMBOTICS_ORIGIN_SECRET` guard: the hosted site answers only requests
+  carrying Cloudflare's `x-nimbotics-origin` header, because the run.app address is public.
+- The daily model-call cap is kept in a `daily_counts` table, so cold starts cannot reset the `MODEL_API_KEY` bill's
+  ceiling. Sign-in, sign-up and import limits stay in memory (best effort; one instance, reset by a cold start).
+- A code review found no critical or high issues; its two medium and two low findings are fixed (memory back to
+  1 GiB, one instance, persistent model-call cap, a start check that requires the refusal text, rollback errors
+  logged while the engine still gets 503).
+- deploy/README.md "Google Cloud Run": project and budget, `first`, the Cloudflare DNS, Origin, Redirect and Transform
+  rules, checks, and retiring the old server.
+- Checked: `make test` 786 passed, 1 skipped (19 new tests: 10 in test_origin_secret.py, 6 in test_daily_counts.py, 3 in
+  test_library_link.py, each run failing first); `make smoke` 10 of 10 PASS. The amd64 image run locally against the cloud-dev stand-ins
+  (Postgres + moto S3): ready in about 3 s under emulation, idles at 160 MiB, `/api/health` says `library` with the
+  header and 403 without, `/` and `/engine` serve, an account made on one container signs in on a fresh one, and
+  SIGTERM stops it in about 1 s. With no settings it exits 1 and names each missing one.
+- Not done: a Google Cloud project (the gcloud default here, `muse-auto-approve`, is unrelated and was not used), the
+  real deploy, the Cloudflare changes, and checking the Origin Rule's Host and TLS behaviour against run.app live.

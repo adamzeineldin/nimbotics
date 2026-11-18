@@ -25,6 +25,9 @@ Stripe, the cloud feed and sharing (D104, D117). That needs no URSim, no robot m
 builds just that (`NIMBOTICS_MODE=library`) for Cloud Run, which runs it only while visitors are there and stays
 inside Google's monthly free tier at this site's traffic (about 2 million requests, 180,000 vCPU-seconds and 360,000
 GiB-seconds a month at the time of writing; check Google's pricing page). Postgres (Neon) and R2 stay as they are.
+The one thing outside the free tier is image storage: Artifact Registry keeps 0.5 GB free and the script keeps the
+two newest images (about 480 MB each, one for a rollback), roughly 5 cents a month. The server idles at about 160 MB
+of memory and starts in a few seconds.
 
 What changes for visitors: the first page after a quiet spell waits a few seconds while Cloud Run starts the server.
 Stripe retries webhooks, so a cold start never loses a payment. A shared run bundle can be at most 32 MB, which is also
@@ -55,7 +58,10 @@ account and subscription. A shared run's files are in R2 before the share is ans
      both **Proxied** (orange cloud).
    - **SSL/TLS → Overview:** Full (strict). The run.app address has a valid Google certificate.
 4. **Rules → Origin Rules → Create rule:** when Hostname is in `nimbotics.net www.nimbotics.net`, set **Host Header**
-   to `nimbotics-<…>.run.app`. Cloud Run routes by that name and answers 404 for any other.
+   to `nimbotics-<…>.run.app`. Cloud Run routes by that name and answers 404 for any other. The server then never
+   sees `www`, so its own www redirect cannot fire: add **Rules → Redirect Rules** "Redirect from WWW to root" (a
+   free template, 301, keep the query string). Sign-in, Stripe and OAuth already use `NIMBOTICS_PUBLIC_URL`, not the
+   Host header, so nothing else depends on it.
 5. **Rules → Transform Rules → Modify Request Header → Create rule:** for all incoming requests, **Set static**
    header `x-nimbotics-origin` to the service's `NIMBOTICS_ORIGIN_SECRET` (the `first` step prints how to show it).
    This is how the server knows a request came through Cloudflare: its run.app address is public, and a caller who

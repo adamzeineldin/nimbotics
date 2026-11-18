@@ -20,6 +20,7 @@ from app.config import META_MODEL_ID, MODEL_API_KEY, SCOUT_DAILY_MODEL_CALLS
 from app.models.robot import RobotSummary
 from app.models.scout import ScoutPick, ScoutPlan, TaskMatch, TaskOption
 from app.models.skill import ExperienceCapsule
+from app.services.daily_counts import DailyCounts
 from app.services.librarian.muse import PHYSICAL_CLAIM, model_usage
 from app.services.reasoning.meta_client import Conversation, MetaChatClient, MetaReasoningError
 from app.services.task_families import (
@@ -82,6 +83,9 @@ OFFLINE_NOTE = "Offline scout: the task type comes from keywords in the goal; pi
 _lock = threading.Lock()
 _cache: dict[tuple, ScoutPlan] = {}
 _spent: dict[date, int] = {}
+# Set by the app at start (main.py): the cap is then kept in the database and survives restarts (D119).
+_budget: DailyCounts | None = None
+MODEL_CALLS_KEY = "model_calls"
 
 
 def _verified(skills: Sequence[ExperienceCapsule], family: str, learner: str) -> list[ExperienceCapsule]:
@@ -263,9 +267,18 @@ def apply_answer(answer: dict, goal: str, learner: str, robots: Sequence[RobotSu
     )
 
 
+def use_budget(budget: DailyCounts | None) -> DailyCounts | None:
+    """Keep the model-call cap in `budget` (None: in memory, per process); returns the previous one."""
+    global _budget
+    previous, _budget = _budget, budget
+    return previous
+
+
 def reserve_model_call() -> bool:
     """Count one model call against the daily cap shared by the scout and the task designer."""
     today = datetime.now(UTC).date()
+    if _budget is not None:
+        return _budget.take(MODEL_CALLS_KEY, SCOUT_DAILY_MODEL_CALLS, today)
     with _lock:
         if _spent.get(today, 0) >= SCOUT_DAILY_MODEL_CALLS:
             return False

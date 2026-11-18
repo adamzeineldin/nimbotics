@@ -11,14 +11,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SERVICE=nimbotics
 REPOSITORY=nimbotics
 LOCAL_IMAGE=nimbotics-library:local
-# Free-tier friendly: nothing runs between visits; at most two copies, so a traffic spike cannot run up a bill.
+# Free-tier friendly: nothing runs between visits. One copy at most, so a traffic spike cannot run up a bill and the
+# per-process sign-in limits are not multiplied. 1 GiB: it idles at about 160 MB, and a share holds up to ~100 MB.
 RUN_FLAGS=(--platform managed --port 8080 --cpu 1 --memory 1Gi --concurrency 40 --min-instances 0
-           --max-instances 2 --timeout 120 --cpu-boost --execution-environment gen2 --allow-unauthenticated)
+           --max-instances 1 --timeout 120 --cpu-boost --execution-environment gen2 --allow-unauthenticated)
 # The image refuses to start without the first seven (library_start.sh); the rest are optional.
 SETTING_KEYS="DATABASE_URL NIMBOTICS_S3_ENDPOINT NIMBOTICS_S3_BUCKET NIMBOTICS_S3_ACCESS_KEY_ID
 NIMBOTICS_S3_SECRET_ACCESS_KEY NIMBOTICS_SESSION_SECRET NIMBOTICS_PUBLIC_URL NIMBOTICS_S3_PUBLIC_URL
 GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET MODEL_API_KEY
 NIMBOTICS_BILLING STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID NIMBOTICS_VERIFIER_KEY"
+
+# Temporary files, removed however the script ends.
+CLEANUP=()
+cleanup() { [ ${#CLEANUP[@]} -eq 0 ] || rm -rf "${CLEANUP[@]}"; }
+trap cleanup EXIT
 
 usage() {
   sed -n 2,5p "$0" >&2
@@ -29,16 +35,20 @@ build() {
   git -C "$ROOT" diff --quiet HEAD || echo "note: uncommitted changes are NOT built"
   local context
   context="$(mktemp -d)"
-  trap 'rm -rf "$context"' RETURN
+  CLEANUP+=("$context")
   git -C "$ROOT" archive HEAD | tar -x -C "$context"
   cp "$ROOT/.dockerignore" "$context/" 2>/dev/null || true
   echo "Building $(git -C "$ROOT" rev-parse --short HEAD) for linux/amd64 (Cloud Run runs amd64 only)"
   docker buildx build --platform linux/amd64 -f "$context/deploy/library.Dockerfile" -t "$LOCAL_IMAGE" --load "$context"
   # The start script must refuse an image with no Postgres or R2, rather than start on a disk that will vanish.
-  if docker run --rm --platform linux/amd64 "$LOCAL_IMAGE" >/dev/null 2>&1; then
-    echo "the image started without its settings; refusing to deploy it" >&2
-    exit 1
-  fi
+  local said
+  said="$(docker run --rm --platform linux/amd64 "$LOCAL_IMAGE" 2>&1 || true)"
+  case "$said" in
+    *"[library] not starting: these settings are missing"*) ;;
+    *) echo "the image did not refuse to start without its settings, so it is not deployed. It said:" >&2
+       echo "$said" | tail -20 >&2
+       exit 1 ;;
+  esac
 }
 
 registry_image() {  # <project> <region>
@@ -51,6 +61,15 @@ push() {  # <project> <region>
   gcloud services enable run.googleapis.com artifactregistry.googleapis.com --project "$1"
   gcloud artifacts repositories describe "$REPOSITORY" --project "$1" --location "$2" >/dev/null 2>&1 \
     || gcloud artifacts repositories create "$REPOSITORY" --project "$1" --location "$2" --repository-format docker
+  # Keep the newest image and the one before it (for a rollback). One is about 480 MB, so two pass the free 0.5 GB
+  # of storage by about half a GB: roughly 5 cents a month at $0.10 per GB.
+  local policy
+  policy="$(mktemp)"
+  CLEANUP+=("$policy")
+  printf '%s' '[{"name":"keep-newest","action":{"type":"Keep"},"mostRecentVersions":{"keepCount":2}},
+{"name":"delete-older","action":{"type":"Delete"},"condition":{"tagState":"any"}}]' >"$policy"
+  gcloud artifacts repositories set-cleanup-policies "$REPOSITORY" --project "$1" --location "$2" \
+    --policy "$policy" --no-dry-run --quiet
   gcloud auth configure-docker "$2-docker.pkg.dev" --quiet
   docker tag "$LOCAL_IMAGE" "$image"
   docker push "$image"
@@ -80,8 +99,8 @@ for key in found:  # JSON strings are valid YAML, whatever the value holds
 first() {  # <project> <region> <server>
   local env_file
   env_file="$(mktemp)"
+  CLEANUP+=("$env_file")
   chmod 600 "$env_file"
-  trap 'rm -f "$env_file"' EXIT
   settings_file "$3" "$env_file"
   build
   push "$1" "$2"

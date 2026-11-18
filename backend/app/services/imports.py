@@ -263,8 +263,12 @@ def _store_files_now(registry: Registry, folder: Path, run_id: str, skill_id: st
         storage.push_dir(folder, storage.safe_key(storage.ARTIFACTS_PREFIX, "runs", run_id))
     except storage.StoreError as exc:
         log.error("Import of run %s refused: its files could not be stored: %s", run_id, exc)
-        registry.delete_skill(skill_id)
-        registry.delete_run(run_id)
+        try:
+            registry.delete_skill(skill_id)
+            registry.delete_run(run_id)
+        except Exception:  # noqa: BLE001 - the engine still gets the 503; the operator gets the leftover ids
+            log.exception("Import of run %s: could not remove its records (skill %s); they point at files the "
+                          "store does not have and need deleting by hand", run_id, skill_id)
         shutil.rmtree(folder, ignore_errors=True)
         raise ImportRefused(503, {"code": "store_unavailable",
                                   "message": "The Library could not store the run's files just now, so nothing "

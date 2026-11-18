@@ -23,6 +23,8 @@ from app.config import (ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, LIBRARY_URL, 
                         SITE_ORIGIN, WEB_DIR)
 from app.modes import ENGINE_HOSTS, EngineOriginGuard, Mode, cors_origin_regex, parse_mode, simulates
 from app.origin_secret import OriginSecretGuard
+from app.services.daily_counts import DailyCounts
+from app.services.librarian.scout import use_budget
 from app.services import storage
 from app.services.billing.settings import BillingSettings, load_billing
 from app.services.billing.store import BillingStore
@@ -48,6 +50,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.registry = Registry(DATABASE)
     # Subscriptions live next to the Library's registry; an engine has none (D117).
     app.state.billing_store = None if app.state.mode == "engine" else BillingStore(app.state.registry.engine)
+    # The daily model-call cap lives in the database, so a restart (every cold start on Cloud Run) cannot reset it.
+    previous_budget = use_budget(DailyCounts(app.state.registry.engine))
     # The hosted Library never simulates: no worker, and passports come from the stored registry (D104).
     app.state.worker = SimulationWorker() if simulates(app.state.mode) else None
     missing = load_uploaded(app.state.registry.uploaded_robots())
@@ -72,6 +76,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if app.state.worker is not None:
         app.state.worker.shutdown()
     storage.wait_for_pushes()
+    use_budget(previous_budget)
 
 
 def create_app(

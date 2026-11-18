@@ -277,6 +277,21 @@ def test_an_import_whose_files_cannot_be_stored_saves_nothing(world, alice, lear
     assert _send(world["site"], alice.token(), _zip(run, capsule)).status_code == 201
 
 
+def test_a_failed_cleanup_still_answers_503(world, alice, learned, monkeypatch):
+    def database_down(*_args) -> None:
+        raise RuntimeError("database unreachable")
+
+    monkeypatch.setattr(_site_registry(world), "delete_run", database_down)
+    previous = storage.use_store(_DownStore())
+    try:
+        run, capsule = _fresh(*_real_bundle(world, learned))
+        refused = _send(world["site"], alice.token(), _zip(run, capsule))
+    finally:
+        storage.use_store(previous)
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["code"] == "store_unavailable"
+
+
 def test_an_imported_skill_goes_public_with_the_existing_control(world, alice, learned):
     run, capsule = _fresh(*_real_bundle(world, learned))
     capsule = {**capsule, "task": {**capsule["task"], "scene_id": f"wall_reach_v1_s{uuid.uuid4().int % 90000 + 1000}"}}
