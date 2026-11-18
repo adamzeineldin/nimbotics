@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
-from app.api.deps import get_registry, require_user, started_by
+from app.api.deps import get_registry, owner_of, require_user, started_by
 from app.models.skill import TaskSpec
 from app.models.task_design import DesignRequest, DesignResult, TaskDesign
 from app.models.user import User
@@ -14,6 +14,7 @@ from app.services.reasoning import meta_available
 from app.services.registry import Registry
 from app.services.task_design import MAX_DESIGNED_TASKS, designed_count, install, same_layout
 from app.services.task_families import TASK_TYPES, family_of
+from app.services.training_log import training_scope
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -68,7 +69,10 @@ def design(
         return DesignResult(design=found, example=TASK_TYPES[found.family].generate(0), reused=True)
     if designed_count() >= MAX_DESIGNED_TASKS:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The task library is full ({MAX_DESIGNED_TASKS} designed types)")
-    made = design_task(body.goal, body.provider, learned_by=_learned_by(registry)).model_copy(update={"created_by": started_by(user)})
+    # Designs are stored and shared with everyone, from public skills only, so the call is public too.
+    with training_scope(feature="task_design", owner_id=owner_of(user), visibility="public"):
+        made = design_task(body.goal, body.provider, learned_by=_learned_by(registry))
+    made = made.model_copy(update={"created_by": started_by(user)})
     stored = list(map(TaskDesign.model_validate_json, registry.designed_tasks()))
     # The same layout, or one within a few centimetres of it, was designed before: no duplicate task type.
     twin = next((d for d in stored if d.family == made.family), None) or next(

@@ -1012,3 +1012,30 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
   10 of 10 PASS; `make installer-test` 184 passed; `make e2e` 22 passed (after the upload-folder fix; 1 failed
   before it); `make e2e-split` 18 passed; `npm test` 38 passed; lint and tsc clean. Dev database and its 67 runs
   unchanged before and after.
+
+## Training-data log for a model to replace Muse ✅ (2026-11-17, branch only, not deployed or pushed)
+
+- Every reasoning-provider call is kept as one training example in the registry's database (D119):
+  `backend/app/services/training_log/` (store, recorder, outcomes, export), `app/models/training.py`, and
+  `app/training_export_cli.py`. Recorded in `MetaChatClient.converse` (real Muse calls, failed ones too) and in
+  `OfflinePlanner` (labelled offline; `fallback=true` when Muse failed). Scopes in `transfer.py` (run id, owner,
+  visibility), `imagination.py` (fallback), and the scout, task-design and librarian routes.
+- Outcomes are joined at export from stored records only: run status, endpoint error, collisions, the saved skill
+  and the verifier's verdict. No run, or a missing run, is reported as `no_stored_outcome`.
+- Privacy: public-only export with no override; visibility is checked again at export, so work an owner hides later
+  (or a refuted skill, which the Library hides) leaves the export. API key, secret-named environment values and
+  `Bearer` tokens are redacted before storing. `NIMBOTICS_TRAINING_LOG=off` turns it off. Nothing uploads.
+- `make export-training-data` writes chat fine-tuning JSONL plus a `.meta.jsonl` sidecar (`ARGS="--verified-only"`,
+  `--include-offline`, `--feature`, `--database ~/.nimbotics/nimbotics.db`). Output files are gitignored.
+- Tests: `backend/tests/test_training_log.py`, 30 cases (recording, tool rounds, failures, redaction, off switch,
+  broken store, outcome join incl. verifier verdicts, privacy, export filters, CLI, and one real discover → Muse-mocked
+  transfer through the API). Muse is only ever mocked; no paid call was made.
+- Review fixes (one code review, each finding checked first): failed calls are kept but never exported; a failed
+  tool round no longer stores its answer twice; the offline planner builds its logged prompt only when the log is on
+  and a logging error never reaches the planner. A signed-in user's task design stays public, as designs are listed
+  to everyone (D119).
+- Final run, 2026-11-17: `make test` 756 passed, 1 skipped; `make smoke` 10 of 10 PASS (data paths in a scratch
+  folder).
+- ⬜ Not done: no example has been exported from real data yet; the offline scout, designer and librarian are not
+  logged (they are not reasoning providers); an engine's examples do not see a verdict the Library posts unless the
+  engine's own copy of the skill carries it; no retention limit on the log yet.

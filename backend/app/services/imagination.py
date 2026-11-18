@@ -27,6 +27,7 @@ from app.services.reasoning.meta_muse import MetaReasoningError, estimated_cost_
 from app.services.reasoning.offline import OfflinePlanner
 from app.services.render import FrameRecorder
 from app.services.route_planner import PlannedCandidate
+from app.services.training_log import training_scope
 
 
 
@@ -91,7 +92,8 @@ def _propose(provider: ReasoningProvider, context: ReasoningContext) -> tuple[St
     try:
         return provider.propose_strategies(context), None, []
     except MetaReasoningError as exc:
-        fallback = OfflinePlanner().propose_strategies(context)
+        with training_scope(fallback=True):
+            fallback = OfflinePlanner().propose_strategies(context)
         return fallback, str(exc), [_failed_record(provider, "propose", exc, fallback.ranking)]
 
 

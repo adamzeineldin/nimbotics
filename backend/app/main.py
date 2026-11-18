@@ -30,6 +30,7 @@ from app.services.task_design import load_designed
 from app.engine_version import engine_version
 from app.services.jobs import SimulationWorker, fail_interrupted_runs
 from app.services.registry import Registry
+from app.services import training_log
 from app.web import mount_web
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -40,6 +41,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log = logging.getLogger(__name__)
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     app.state.registry = Registry(DATABASE)
+    # Reasoning calls are kept as training examples in this same database; never uploaded (D119).
+    training_store = training_log.TrainingLogStore(app.state.registry.engine)
+    training_log.configure(training_store)
     # The hosted Library never simulates: no worker, and passports come from the stored registry (D104).
     app.state.worker = SimulationWorker() if simulates(app.state.mode) else None
     missing = load_uploaded(app.state.registry.uploaded_robots())
@@ -63,6 +67,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if app.state.worker is not None:
         app.state.worker.shutdown()
+    if training_log.current_store() is training_store:
+        training_log.configure(None)
     storage.wait_for_pushes()
 
 

@@ -47,6 +47,18 @@ FINAL_INSTRUCTION = (
 )
 
 
+def propose_message(context: ReasoningContext) -> str:
+    return json.dumps({"instruction": f"Rank all candidates; the backend will simulate your top "
+                                      f"{context.physics_budget} feasible ones in order.",
+                       "task": context.task, "candidates": [_brief(c) for c in context.candidates],
+                       "offline_prior_order": list(context.offline_order)})
+
+
+def revise_message(tried: list[RolloutFeedback], current: tuple[str, ...]) -> str:
+    return json.dumps({"instruction": "Physics rollouts below did not all verify. Re-rank the remaining candidates.",
+                       "tried": [asdict(t) for t in tried], "current_ranking": list(current)})
+
+
 def _ranking_schema(ids: tuple[str, ...]) -> dict:
     return {
         "type": "object",
@@ -105,18 +117,12 @@ class MetaMuseProvider:
         self.model_id = model_id
 
     def propose_strategies(self, context: ReasoningContext) -> StrategyProposal:
-        user = {"instruction": f"Rank all candidates; the backend will simulate your top "
-                               f"{context.physics_budget} feasible ones in order.",
-                "task": context.task, "candidates": [_brief(c) for c in context.candidates],
-                "offline_prior_order": list(context.offline_order)}
-        return self._converse(context, json.dumps(user), [], "propose")
+        return self._converse(context, propose_message(context), [], "propose")
 
     def revise_strategy(
         self, context: ReasoningContext, tried: list[RolloutFeedback], current: tuple[str, ...]
     ) -> StrategyProposal:
-        user = {"instruction": "Physics rollouts below did not all verify. Re-rank the remaining candidates.",
-                "tried": [asdict(t) for t in tried], "current_ranking": list(current)}
-        return self._converse(context, json.dumps(user), tried, "revise")
+        return self._converse(context, revise_message(tried, current), tried, "revise")
 
     def _converse(self, context: ReasoningContext, user: str, feedback: list[RolloutFeedback],
                   kind: str) -> StrategyProposal:

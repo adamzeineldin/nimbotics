@@ -11,6 +11,7 @@ __pycache__/
 htmlcov/
 
 # generated data (re-creatable)
+training-data*.jsonl
 backend/app/data/menagerie/
 backend/app/data/*.db
 backend/app/data/artifacts/

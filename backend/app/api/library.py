@@ -10,6 +10,7 @@ from app.models.user import User
 from app.models.learning import CheckRequest, LearningCheck
 from app.models.library import LibraryReport
 from app.models.scout import ScoutPlan, ScoutRequest
+from app.models.sharing import initial_visibility
 from app.services.librarian import build_report, get_librarian
 from app.services.reasoning import meta_available
 from app.services.registry import Registry
@@ -17,6 +18,7 @@ from app.services.fleet import fleet_ids, summarize
 from app.services.librarian.check import check
 from app.services.librarian.scout import scout
 from app.services.task_families import TASK_TYPES
+from app.services.training_log import training_scope
 
 # Enough transfer runs onto one robot to see every earlier improvement attempt.
 TRIED_RUNS = 500
@@ -42,7 +44,9 @@ def create_report(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Muse librarian requested but MODEL_API_KEY is not configured; use provider='offline'")
     # Reports are stored and shown to everyone, so they are built from public skills and robots only.
-    report = build_report(registry.list_skills(viewer=None), fleet_ids(registry, None), get_librarian(body.provider))
+    with training_scope(feature="librarian", visibility="public"):
+        report = build_report(registry.list_skills(viewer=None), fleet_ids(registry, None),
+                              get_librarian(body.provider))
     return registry.save_library_report(report)
 
 
@@ -77,7 +81,9 @@ def scout_plan(
     learner = next((r for r in robots if r.robot_id == body.robot_id), None)
     if learner is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{body.robot_id} is not in the fleet")
-    return scout(body.goal, learner, robots, registry.list_skills(viewer=viewer), body.provider)
+    # A signed-in user's goal and private skills are their work: private, like a new run (models/sharing.py).
+    with training_scope(feature="scout", owner_id=viewer, visibility=initial_visibility(viewer)):
+        return scout(body.goal, learner, robots, registry.list_skills(viewer=viewer), body.provider)
 
 
 @router.post("/check", response_model=LearningCheck)

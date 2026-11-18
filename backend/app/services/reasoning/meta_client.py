@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass
 import httpx
 
 from app.services.reasoning.base import ReasoningCall
+from app.services.training_log import record as record_example
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,14 @@ class Conversation:
     reasoning_effort: str = REASONING_EFFORT
 
 
+@dataclass
+class _Exchange:
+    """The last request body sent and the last answer received, for the training log (local to one converse)."""
+
+    last_body: dict | None = None
+    last_answer: dict | None = None
+
+
 def tool_spec(name: str, description: str, properties: dict, required: list[str]) -> dict:
     return {
         "type": "function",
@@ -93,20 +102,40 @@ class MetaChatClient:
         if not api_key:
             raise MetaReasoningError("MODEL_API_KEY is not configured")
         self.model_id = model_id
+        self._api_key = api_key  # only to scrub it from training examples; never logged or stored
         self._client = httpx.Client(
             base_url=BASE_URL, timeout=TIMEOUT_S, transport=transport,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         )
 
     def converse(self, conv: Conversation) -> tuple[dict, tuple[ReasoningCall, ...]]:
-        """Return the model's final answer object and every billed call; errors keep the calls."""
-        calls: list[ReasoningCall] = []
-        try:
-            return self._tool_loop(conv, calls), tuple(calls)
-        except MetaReasoningError as exc:
-            raise MetaReasoningError(str(exc), tuple(calls)) from exc
+        """Return the model's final answer object and every billed call; errors keep the calls.
 
-    def _tool_loop(self, conv: Conversation, calls: list[ReasoningCall]) -> dict:
+        The whole exchange is kept as one training example (training_log, D119), failed or not."""
+        calls: list[ReasoningCall] = []
+        exchange = _Exchange()
+        t0 = time.perf_counter()
+        try:
+            answer = self._tool_loop(conv, calls, exchange)
+        except MetaReasoningError as exc:
+            self._record(conv, exchange, calls, time.perf_counter() - t0, str(exc))
+            raise MetaReasoningError(str(exc), tuple(calls)) from exc
+        self._record(conv, exchange, calls, time.perf_counter() - t0, None)
+        return answer, tuple(calls)
+
+    def _record(self, conv: Conversation, exchange: _Exchange, calls: list[ReasoningCall], latency_s: float,
+                error: str | None) -> None:
+        body = exchange.last_body or {}
+        try:
+            record_example(
+                kind=conv.kind, source="muse", model_id=self.model_id, messages=body.get("messages") or [],
+                tools=body.get("tools"), response_format=body.get("response_format"), answer=exchange.last_answer,
+                latency_s=latency_s, calls=[asdict(c) for c in calls], error=error, secrets=(self._api_key,),
+            )
+        except Exception as exc:  # noqa: BLE001 - the training log never changes what the caller gets
+            log.warning("Training example for %s not recorded: %s", conv.kind, type(exc).__name__)
+
+    def _tool_loop(self, conv: Conversation, calls: list[ReasoningCall], exchange: _Exchange) -> dict:
         messages: list[dict] = [{"role": "system", "content": conv.system}, {"role": "user", "content": conv.user}]
         for round_idx in range(conv.max_rounds + 1):
             final_round = round_idx == conv.max_rounds
@@ -118,7 +147,10 @@ class MetaChatClient:
                     "name": conv.schema_name, "strict": True, "schema": conv.schema}}
             else:
                 body |= {"tools": conv.tools, "tool_choice": "auto", "parallel_tool_calls": False}
+            # A copy: on tool rounds `messages` grows after this request was sent.
+            exchange.last_body, exchange.last_answer = {**body, "messages": list(body["messages"])}, None
             message, call = self._post(body)
+            exchange.last_answer = message
             tool_calls = message.get("tool_calls") or []
             names = [tc.get("function", {}).get("name") for tc in tool_calls]
             log.info("meta %s round %d: model=%s tools=%s", conv.kind, round_idx, self.model_id, names)

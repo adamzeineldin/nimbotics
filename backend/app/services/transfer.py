@@ -35,6 +35,7 @@ from app.services.registry import Registry
 from app.services.robot_catalog import get_robot_decl
 from app.services.route_planner import RouteCandidate, generate_candidates, route_waypoints
 from app.services.task_scene import default_placement, family_of, generate_task, task_to_base
+from app.services.training_log import training_scope
 
 MAX_PHYSICS_ROLLOUTS = 3
 PLANNER_NAME = "transfer_prior_v1"
@@ -160,7 +161,11 @@ def _search_and_execute(
               routes=[route_brief(c, prior_rank=i + 1, prior_note=n) for i, (c, _, n) in enumerate(ordered)])
     planned = evaluate_all(ctx, setup, [c for c, _, _ in ordered])
     context = build_context(setup, capsule, source_passport, passport, planned, offline_order, MAX_PHYSICS_ROLLOUTS)
-    imagined = imagine(ctx, setup, planned, provider, context, MAX_PHYSICS_ROLLOUTS)
+    run = ctx.registry.get_run(ctx.run_id)
+    # Every planner call in this run is a training example joined to this run's outcome (D119).
+    with training_scope(feature="transfer_planner", run_id=ctx.run_id, owner_id=run.owner_id if run else None,
+                        visibility=run.visibility if run else "private"):
+        imagined = imagine(ctx, setup, planned, provider, context, MAX_PHYSICS_ROLLOUTS)
     if imagined.trace["model_id"]:
         ctx.update(model_used=imagined.trace["model_id"])
     summaries = [s.model_copy(update={"prior_rank": notes[s.candidate_id][0], "prior_note": notes[s.candidate_id][1]})

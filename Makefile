@@ -3,7 +3,7 @@ PYTHON ?= python3.13
 DEMO_ENV := NIMBOTICS_DB_PATH=$(CURDIR)/backend/app/data/demo/nimbotics.db NIMBOTICS_ARTIFACT_DIR=$(CURDIR)/backend/app/data/demo/artifacts \
 	DATABASE_URL= NIMBOTICS_S3_BUCKET=
 
-.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine verify e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down release-local installer-test
+.PHONY: setup models backend-deps frontend-deps dev test smoke discover transfer benchmark engine verify export-training-data e2e e2e-split demo-seed demo demo-check lint build ursim-up ursim-down release-local installer-test
 
 setup: backend-deps models frontend-deps ## one-time install
 
@@ -44,6 +44,9 @@ engine: ## the local simulation engine for the hosted site, on 127.0.0.1:17860, 
 
 verify: ## re-run public skills from engines and post verdicts (needs NIMBOTICS_VERIFIER_KEY; D108)
 	cd backend && .venv/bin/python -m app.verifier_cli $(ARGS)
+
+export-training-data: ## logged reasoning calls as chat fine-tuning JSONL, public only (D119). ARGS="--verified-only --include-offline --database ~/.nimbotics/nimbotics.db"
+	cd backend && .venv/bin/python -m app.training_export_cli --out "$(or $(OUT),$(CURDIR)/training-data.jsonl)" $(ARGS)
 
 release-local: ## build an engine release into OUT (a new folder outside the repo); publishes nothing. ARGS="--worktree --test-render" for a local test build
 	$(if $(OUT),,$(error OUT=<new folder outside the repo> is required))
