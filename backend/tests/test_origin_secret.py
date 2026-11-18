@@ -61,3 +61,54 @@ def test_an_engine_never_uses_it(make):
 
 def test_an_engine_blanks_the_setting():
     assert "NIMBOTICS_ORIGIN_SECRET" in HOSTED_ONLY
+
+
+# ---------------------------------------------------------------- the visitor's address through the Worker (D120)
+# Cloudflare's free plan cannot rewrite the Host header, so a Worker forwards nimbotics.net to Cloud Run. Its
+# subrequest's own cf-connecting-ip is not the visitor's, so the Worker sends the visitor's in CLIENT_IP_HEADER.
+def _echo_app():
+    from starlette.applications import Starlette
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    async def echo(request: Request) -> JSONResponse:
+        return JSONResponse({"client_ip": getattr(request.state, "client_ip", None)})
+
+    return Starlette(routes=[Route("/", echo)])
+
+
+def test_the_guard_passes_on_the_workers_visitor_address():
+    from app.origin_secret import CLIENT_IP_HEADER, OriginSecretGuard
+
+    with TestClient(OriginSecretGuard(_echo_app(), secret=SECRET)) as client:
+        seen = client.get("/", headers={HEADER: SECRET, CLIENT_IP_HEADER: " 203.0.113.9 "}).json()
+    assert seen == {"client_ip": "203.0.113.9"}
+
+
+def test_without_the_header_no_address_is_set():
+    from app.origin_secret import OriginSecretGuard
+
+    with TestClient(OriginSecretGuard(_echo_app(), secret=SECRET)) as client:
+        assert client.get("/", headers={HEADER: SECRET}).json() == {"client_ip": None}
+
+
+def test_sign_in_counts_the_workers_address_not_cloudflares():
+    from starlette.requests import Request
+
+    from app.api.password_auth import _client
+
+    scope = {"type": "http", "headers": [(b"cf-connecting-ip", b"2a06:98c0:3600::103")], "client": ("10.0.0.1", 1),
+             "state": {"client_ip": "203.0.113.9"}}
+    assert _client(Request(scope)) == "203.0.113.9"
+
+
+def test_a_forged_address_header_counts_for_nothing_without_the_guard():
+    from starlette.requests import Request
+
+    from app.api.password_auth import _client
+    from app.origin_secret import CLIENT_IP_HEADER
+
+    scope = {"type": "http", "client": ("10.0.0.1", 1),
+             "headers": [(b"cf-connecting-ip", b"198.51.100.4"), (CLIENT_IP_HEADER.encode(), b"203.0.113.9")]}
+    assert _client(Request(scope)) == "198.51.100.4"

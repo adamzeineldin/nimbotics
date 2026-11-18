@@ -1075,5 +1075,10 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
   (Postgres + moto S3): ready in about 3 s under emulation, idles at 160 MiB, `/api/health` says `library` with the
   header and 403 without, `/` and `/engine` serve, an account made on one container signs in on a fresh one, and
   SIGTERM stops it in about 1 s. With no settings it exits 1 and names each missing one.
-- Not done: a Google Cloud project (the gcloud default here, `muse-auto-approve`, is unrelated and was not used), the
-  real deploy, the Cloudflare changes, and checking the Origin Rule's Host and TLS behaviour against run.app live.
+- 2026-11-18, deployed: GCP project `nimbotics` (billing already on; a $1 budget alert added), region `us-east4`
+  next to Neon (AWS us-east-1), settings copied from the Hetzner server unseen. The service serves the same 11 public
+  skills as the live site from Neon and R2, refuses requests without the secret, and logged no warnings.
+- Cloudflare: www redirect rule (308) and a request header rule added. The Origin Rule plan failed (Host rewrite is
+  Enterprise-only), so a Worker now fronts the site instead (D120); sign-in limits read the visitor's address it
+  sends. `make test` 804 passed, 1 skipped (the folder also held another session's uncommitted robot-profile
+  work); Worker tests 5 of 5.

@@ -51,22 +51,28 @@ account and subscription. A shared run's files are in R2 before the share is ans
    Registry, and deploys the `nimbotics` service with the server's settings plus a new `NIMBOTICS_ORIGIN_SECRET`. The
    live site is untouched: nimbotics.net still points at the server. Note the service address it prints
    (`https://nimbotics-<…>.run.app`); opening it shows "This address is not the Nimbotics site", which is correct.
-3. **Point nimbotics.net at Cloud Run** (Cloudflare dashboard, nimbotics.net zone):
-   - **Zero Trust → Networks → Tunnels → nimbotics → Public hostnames:** delete `nimbotics.net` and
-     `www.nimbotics.net`. The site is down from here until the next step is saved, so do both together.
-   - **DNS → Records:** add `CNAME nimbotics.net → nimbotics-<…>.run.app` and `CNAME www → nimbotics-<…>.run.app`,
-     both **Proxied** (orange cloud).
-   - **SSL/TLS → Overview:** Full (strict). The run.app address has a valid Google certificate.
-4. **Rules → Origin Rules → Create rule:** when Hostname is in `nimbotics.net www.nimbotics.net`, set **Host Header**
-   to `nimbotics-<…>.run.app`. Cloud Run routes by that name and answers 404 for any other. The server then never
-   sees `www`, so its own www redirect cannot fire: add **Rules → Redirect Rules** "Redirect from WWW to root" (a
-   free template, 301, keep the query string). Sign-in, Stripe and OAuth already use `NIMBOTICS_PUBLIC_URL`, not the
-   Host header, so nothing else depends on it.
-5. **Rules → Transform Rules → Modify Request Header → Create rule:** for all incoming requests, **Set static**
-   header `x-nimbotics-origin` to the service's `NIMBOTICS_ORIGIN_SECRET` (the `first` step prints how to show it).
-   This is how the server knows a request came through Cloudflare: its run.app address is public, and a caller who
-   skipped Cloudflare could otherwise forge the visitor address that the password limit counts.
-6. **Check**, then retire the server:
+3. **The www redirect** (Cloudflare dashboard, nimbotics.net zone): **Rules → Redirect Rules**, from the "Redirect
+   from WWW to root" template, `https://www.nimbotics.net/*` → `https://nimbotics.net/${1}`, 308, query string kept.
+   Redirect Rules run before Workers, so www never reaches the server.
+4. **Point nimbotics.net at Cloud Run with the Worker** (`deploy/cloudflare-worker`, D120). Cloudflare's free plan
+   cannot rewrite the Host header, which Cloud Run routes by, so an Origin Rule or a plain CNAME does not work. The
+   Worker forwards each request to the run.app address and adds the origin secret and the visitor's address. From
+   that folder, after `wrangler login` (it opens Cloudflare in the browser once):
+
+   ```bash
+   gcloud run services describe nimbotics --project <project-id> --region <region> --format=json \
+     | python3 -c 'import json,sys; e=json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]["env"]; sys.stdout.write(next(x["value"] for x in e if x["name"]=="NIMBOTICS_ORIGIN_SECRET"))' \
+     | wrangler secret put ORIGIN_SECRET
+   ```
+
+   ```bash
+   wrangler deploy
+   ```
+
+   Set `ORIGIN_URL` in `wrangler.toml` to the service address first. The route `nimbotics.net/*` takes over at once,
+   in front of whatever the DNS record points at, so there is no gap; `wrangler delete` hands the site straight back
+   to the tunnel. The free plan allows 100,000 Worker requests a day (every file a page loads counts).
+5. **Check**, then retire the server:
 
    ```bash
    curl -s https://nimbotics.net/api/health
@@ -75,9 +81,8 @@ account and subscription. A shared run's files are in R2 before the share is ans
    It should print `"mode":"library"`. Then check that the run.app address prints the refusal, and that signing in,
    the /engine page's Nimbotics Cloud card and an engine's Library pull all work. Stop the old server's containers
    with `ssh root@<server-ip> 'docker rm -f nimbotics nimbotics-tunnel'` (`vps.sh start` there brings them back) and
-   delete it in the Hetzner console once
-   the site has run well for a few days. Until then, putting the tunnel hostnames back (and deleting the two CNAMEs)
-   is the way back.
+   delete it in the Hetzner console once the site has run well for a few days. The tunnel DNS records can stay: the
+   Worker answers before them. To go back before then, `wrangler delete` and start the containers again.
 
 Later deploys build the last commit and keep the service's settings:
 

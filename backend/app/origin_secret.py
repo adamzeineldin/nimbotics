@@ -13,6 +13,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 HEADER = "x-nimbotics-origin"
 _HEADER_BYTES = HEADER.encode("latin-1")
+# The visitor's address, sent by the Cloudflare Worker in front of Cloud Run (deploy/cloudflare-worker, D120): the
+# Worker's own subrequest does not carry it in cf-connecting-ip. Trusted only on a request that carried the secret.
+CLIENT_IP_HEADER = "x-nimbotics-client-ip"
+_CLIENT_IP_BYTES = CLIENT_IP_HEADER.encode("latin-1")
+MAX_CLIENT_IP_CHARS = 64
 REFUSAL = "This address is not the Nimbotics site. Open https://nimbotics.net instead."
 
 
@@ -30,7 +35,16 @@ class OriginSecretGuard:
             else:
                 await send({"type": "websocket.close", "code": 1008})
             return
+        client_ip = self._client_ip(scope)
+        if client_ip:
+            scope.setdefault("state", {})["client_ip"] = client_ip
         await self.app(scope, receive, send)
+
+    @staticmethod
+    def _client_ip(scope: Scope) -> str | None:
+        raw = next((value for name, value in scope.get("headers", []) if name == _CLIENT_IP_BYTES), None)
+        value = raw.decode("latin-1").strip() if raw is not None else ""
+        return value[:MAX_CLIENT_IP_CHARS] or None
 
     def _carries_secret(self, scope: Scope) -> bool:
         given = next((value for name, value in scope["headers"] if name == _HEADER_BYTES), None)

@@ -34,7 +34,11 @@ def _require_enabled() -> None:
 
 
 def _client(request: Request) -> str:
-    """The visitor's address; behind Cloudflare every request comes from the tunnel, so its header wins."""
+    """The visitor's address. Behind the Cloud Run Worker the origin guard has it (D120); behind the tunnel,
+    Cloudflare's header wins over the tunnel's own address."""
+    verified = getattr(request.state, "client_ip", None)
+    if verified:
+        return verified
     forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0]
     return forwarded.strip() or (request.client.host if request.client else "unknown")
 

@@ -1,0 +1,16 @@
+# nimbotics.net -> Cloud Run (worker.js, DECISIONS.md D120). From this folder:
+#   printf '%s' "$SECRET" | wrangler secret put ORIGIN_SECRET   (the Cloud Run service's NIMBOTICS_ORIGIN_SECRET)
+#   wrangler deploy
+# Back to the old server: `wrangler delete` (or remove the route in the dashboard); the tunnel DNS records still work.
+name = "nimbotics-front"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "nimbotics.net/*", zone_name = "nimbotics.net" }]
+
+[vars]
+ORIGIN_URL = "https://nimbotics-1041352645789.us-east4.run.app"
+
+[observability]
+enabled = true
