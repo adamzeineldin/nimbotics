@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { connectEngine, disconnectEngine, pullLibrary, shareSkill } from "@/lib/api";
+import { ApiError, PAYMENT_REQUIRED, connectEngine, disconnectEngine, pullLibrary, shareSkill } from "@/lib/api";
 import { authHref, useAuth } from "@/lib/auth";
 import { useBase } from "@/lib/backend";
 import type { LinkStatus, PullResult, SkillDetail } from "@/lib/types";
@@ -17,6 +17,15 @@ interface LinkState {
   pulls: number;
   pull: PullResult | null;
   pullError: string | null;
+  /** The Library charges for its cloud feed and this account has no subscription (D117). */
+  pullNeedsPlan: boolean;
+}
+
+const needsPlan = (e: unknown): boolean => e instanceof ApiError && e.status === PAYMENT_REQUIRED;
+
+/** Where to subscribe: the site's /engine page (the Lab is served by the site, so this stays on it). */
+function SubscribeLink() {
+  return <Link href="/engine#cloud" className="ml-1 text-accent hover:underline">See Nimbotics Cloud</Link>;
 }
 
 const LinkContext = createContext<LinkState | null>(null);
@@ -27,6 +36,7 @@ export function LibraryLinkProvider({ children, onPulled }: { children: ReactNod
   const status = useApi<LinkStatus>("/api/link/status");
   const [pull, setPull] = useState<PullResult | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
+  const [pullNeedsPlan, setPullNeedsPlan] = useState(false);
   const [pulls, setPulls] = useState(0);
 
   useEffect(() => {
@@ -38,13 +48,17 @@ export function LibraryLinkProvider({ children, onPulled }: { children: ReactNod
         setPulls((n) => n + 1);
         onPulled();
       },
-      (e: Error) => { if (!cancelled) setPullError(e.message.replace(/^\d+: /, "")); },
+      (e: Error) => {
+        if (cancelled) return;
+        setPullError(e.message.replace(/^\d+: /, ""));
+        setPullNeedsPlan(needsPlan(e));
+      },
     );
     return () => { cancelled = true; };
   }, [base, onPulled]);
 
   return (
-    <LinkContext.Provider value={{ status: status.data, reloadStatus: status.reload, pulls, pull, pullError }}>
+    <LinkContext.Provider value={{ status: status.data, reloadStatus: status.reload, pulls, pull, pullError, pullNeedsPlan }}>
       {children}
     </LinkContext.Provider>
   );
@@ -55,8 +69,16 @@ export function useLibraryLink(): LinkState | null {
   return useContext(LinkContext);
 }
 
-function PullNote({ pull, error }: { pull: PullResult | null; error: string | null }) {
-  if (error) return <span className="text-ink-3">{error} Showing only what is on this computer.</span>;
+interface PullNoteProps {
+  pull: PullResult | null;
+  error: string | null;
+  needsPlan: boolean;
+}
+
+function PullNote({ pull, error, needsPlan: paid }: PullNoteProps) {
+  if (error) {
+    return <span className="text-ink-3">{error} Showing only what is on this computer.{paid && <SubscribeLink />}</span>;
+  }
   if (!pull) return <span className="animate-pulse text-ink-3">Checking the Library for new skills…</span>;
   const added = pull.skills_added === 1 ? "1 new skill" : `${pull.skills_added} new skills`;
   return (
@@ -97,7 +119,7 @@ export function LibraryBar() {
   return (
     <div className="space-y-2">
       <section aria-label="The Library" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--radius)] border border-line px-4 py-2 text-xs">
-        <PullNote pull={link.pull} error={link.pullError} />
+        <PullNote pull={link.pull} error={link.pullError} needsPlan={link.pullNeedsPlan} />
         {status?.connected && (
           <span className="flex items-center gap-3">
             <span className="text-good">Connected as {status.user_name}</span>
@@ -125,6 +147,7 @@ export function ShareToLibrary({ skillId }: { skillId: string }) {
   const skill = useApi<SkillDetail>(`/api/skills/${encodeURIComponent(skillId)}`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [paid, setPaid] = useState(false);
   const capsule = skill.data?.capsule;
   if (!link || !capsule) return null;
   if (capsule.pulled_from) return <p className="text-xs text-ink-3">This skill came from the Library.</p>;
@@ -144,6 +167,7 @@ export function ShareToLibrary({ skillId }: { skillId: string }) {
       skill.reload();
     } catch (e) {
       setError((e as Error).message.replace(/^\d+: /, ""));
+      setPaid(needsPlan(e));
     } finally {
       setBusy(false);
     }
@@ -153,6 +177,7 @@ export function ShareToLibrary({ skillId }: { skillId: string }) {
       <button type="button" disabled={busy} onClick={() => void send()} className="button-secondary disabled:cursor-wait disabled:opacity-50">
         {busy ? "Sharing…" : "Share to the Library"}</button>
       {error && <ErrorNote message={error} />}
+      {paid && <p className="text-xs"><SubscribeLink /></p>}
     </div>
   );
 }

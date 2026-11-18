@@ -1,8 +1,9 @@
 import type {
   BlogPost, BlogPostInput, DesignResult, ExecuteOn, ExperienceCapsule, LearningCheck, LibrarianMode, LibraryReport,
-  LinkStatus, NewToken, PullResult, ReasoningMode, ShareResult,
+  LinkStatus, NewToken, PullResult, ReasoningMode, RedirectLink, ShareResult,
   PublicUser, RobotSummary, RunEvent, RunRecord, ScoutPlan, SharedKind, UploadResult, Visibility, VisibilityPlan,
 } from "./types";
+import { isStripePage } from "./cloudPlan";
 import { resolveUrl } from "./workspacePick";
 
 // "localhost", not 127.0.0.1: the pages run on localhost:3000, and browsers only send the sign-in cookie
@@ -282,3 +283,23 @@ export function updatePost(postId: string, post: BlogPostInput): Promise<BlogPos
 export function deletePost(postId: string): Promise<null> {
   return apiFetch<null>(`/api/blog/${encodeURIComponent(postId)}`, { method: "DELETE" });
 }
+
+/** HTTP 402 from the Library or an engine: the cloud feed or sharing needs a Nimbotics Cloud subscription (D117). */
+export const PAYMENT_REQUIRED = 402;
+
+async function goToStripe(path: string): Promise<void> {
+  const link = await apiFetch<RedirectLink>(path, { method: "POST" });
+  if (!isStripePage(link.url)) throw new Error("The payment page address did not look like Stripe's, so it was not opened.");
+  window.location.assign(link.url);
+}
+
+/** Stripe Checkout for the signed-in visitor; the browser leaves for Stripe's own page. */
+export function startCheckout(): Promise<void> {
+  return goToStripe("/api/billing/checkout");
+}
+
+/** Stripe's Billing Portal: change card, see invoices, cancel. */
+export function openBillingPortal(): Promise<void> {
+  return goToStripe("/api/billing/portal");
+}
+

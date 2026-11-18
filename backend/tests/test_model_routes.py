@@ -91,7 +91,7 @@ def test_a_failed_download_is_a_plain_refusal_that_adds_nothing(world):
 def test_pull_downloads_each_arm_before_adding_it_and_skips_one_that_fails(world, monkeypatch):
     plan = SimpleNamespace(robots=frozenset({"gen3_01", "z1_01"}))
     world.upstream.script["unitree_z1/scene.xml"] = ["404"]
-    monkeypatch.setattr(library_link, "plan_pull", lambda registry, client: plan)
+    monkeypatch.setattr(library_link, "plan_pull", lambda registry, client, token=None: plan)
     monkeypatch.setattr(library_link, "apply_pull",
                         lambda registry, p, url, added: PullResult(library_url=url, robots_added=added))
     answer = world.engine.post("/api/link/pull")

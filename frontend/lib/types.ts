@@ -545,3 +545,26 @@ export interface BlogPost extends Omit<BlogPostSummary, "excerpt"> { body: strin
 export const BLOG_TITLE_MAX = 120;
 export const BLOG_BODY_MAX = 20_000;
 export const BLOG_GUEST_ID = "guest";
+
+/** Nimbotics Cloud subscription, as the site reports it (DECISIONS.md D117). `enabled` false: the cloud is free here. */
+export interface PlanPrice {
+  unit_amount: number | null;
+  currency: string;
+  interval: string | null;
+}
+
+export interface BillingStatus {
+  enabled: boolean;
+  test_mode: boolean;
+  signed_in: boolean;
+  cloud_access: boolean;
+  status: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  can_manage: boolean;
+  price: PlanPrice | null;
+}
+
+export interface RedirectLink {
+  url: string;
+}

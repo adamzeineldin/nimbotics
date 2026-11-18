@@ -1018,3 +1018,20 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
 - GitHub repo `adamzeineldin/agentnet` → `adamzeineldin/nimbotics` (`gh repo rename`; old addresses redirect), local
   folder `Github_Projects/agentnet` → `Github_Projects/nimbotics`, `origin` updated. Copied instructions, the
   release base and deploy scripts use the new name (D116). The `agentnet-demo` codespace is unchanged.
+
+## Nimbotics Cloud subscription ✅ code, 🟡 not live (2026-11-17)
+
+- The engine stays free; a Stripe monthly subscription buys the cloud feed (pulling the Library's skills into an
+  engine) and sharing to the cloud. Browsing stays free. Off by default (`NIMBOTICS_BILLING`), so every existing
+  site behaves as before (D117, review fixes D118).
+- Backend: `services/billing/` (settings, Stripe over httpx, webhook signatures, subscription store, entitlements,
+  webhook handling), `api/billing.py` (status, checkout, portal, webhook), `api/cloud.py` (the paid feed),
+  `/api/imports` checks the subscription, the engine's pull sends its token to the feed and falls back to the public
+  list on an older Library. Deploy scripts pass the four billing settings; `deploy/README.md` says how to turn it on.
+- Frontend: a Nimbotics Cloud card on /engine (price from Stripe, state, Subscribe, Manage billing, test-mode badge,
+  waits for the webhook after Checkout); the Lab links to it when a pull or share answers 402.
+- Checked: `tests/test_billing.py` 41 passed (fake Stripe over httpx.MockTransport; removing the access check fails
+  12 of them); `npm test` 41 passed; lint and tsc clean. In the browser, a library-mode site with billing on and a
+  dummy test key showed the card's signed-out, test-mode and cancelled states. Signing in, a real Checkout and a real
+  webhook were **not** tried: there are no Stripe keys yet.
+- Not done: Stripe account, product and keys; a live test with the Stripe CLI; deploying.

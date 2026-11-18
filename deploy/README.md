@@ -281,6 +281,33 @@ release is published (after 2026-11-10, never before):
    `curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/adamzeineldin/nimbotics/releases/latest/download/install.sh`
 2. Then, and only then, add `NEXT_PUBLIC_ENGINE_INSTALLER=published` to the `next build` line in `deploy/Dockerfile`.
 
+## Turning on Nimbotics Cloud billing (D117)
+
+Billing is off until `NIMBOTICS_BILLING=stripe` is set; with it off, pulling and sharing stay free. Start with
+Stripe **test mode** keys (`sk_test_…`): the /engine page then shows "Stripe test mode: no real charges".
+
+1. In Stripe, make a Product ("Nimbotics Cloud") with one recurring monthly Price; copy its `price_…` id. The page
+   shows whatever amount that Price has.
+2. Turn on the Customer Portal (Settings → Billing → Customer portal) so Manage billing can open.
+3. Add a webhook endpoint `https://<site>/api/billing/webhook` for `checkout.session.completed` and
+   `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`; copy its `whsec_…` secret.
+4. Put these in the server's `/etc/nimbotics/env` (never in git) and restart the site:
+
+   ```
+   NIMBOTICS_BILLING=stripe
+   STRIPE_SECRET_KEY=sk_test_…
+   STRIPE_WEBHOOK_SECRET=whsec_…
+   STRIPE_PRICE_ID=price_…
+   ```
+
+   The site also needs `NIMBOTICS_PUBLIC_URL` (the server already has it), which Stripe sends people back to.
+   A missing one stops the server at start with its name. A restricted key (`rk_…`) needs write access to
+   Customers, Checkout Sessions and Customer portal, and read access to Subscriptions and Prices.
+
+To try it on a laptop, `stripe listen --forward-to localhost:8000/api/billing/webhook` prints a `whsec_…` for the
+local server. Pay with Stripe's test card 4242 4242 4242 4242, then the card on /engine should turn Active within a
+few seconds. Switch to live keys only after that works end to end.
+
 ## What this is not
 
 URSim is controller software on an idealized arm. The obstacle exists only in MuJoCo, and no physical robot is

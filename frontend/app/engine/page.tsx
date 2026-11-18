@@ -1,5 +1,6 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { CloudPlan } from "@/components/CloudPlan";
 import { ConnectedComputers } from "@/components/ConnectedComputers";
 import { Command, InstallSteps, SafariNotice, SourceSteps } from "@/components/lab/EngineNeeded";
 import { Disclosure } from "@/components/ui";
@@ -171,10 +172,15 @@ export default function Page() {
           <li>It needs no account. Pages from this site may call it; other websites may not.</li>
           <li>Planning uses the offline planner unless you give the engine your own model key: a line
             <Path> MODEL_API_KEY=…</Path> in <Path>{ENGINE_HOME}/.env</Path>.</li>
-          <li>Opening the Lab copies public skills from the Library. It does not copy other people&apos;s uploaded robots.</li>
+          <li>Opening the Lab copies public skills from the Library. It does not copy other people&apos;s uploaded robots.
+            Where the Library charges for its cloud, copying and sharing need a connected account with a Nimbotics Cloud
+            subscription (below); everything else works without one.</li>
           <li>Nothing leaves your computer until you press Share to the Library, and then it stays private until you make it public.</li>
           <li>Once public, a shared skill is re-run by Nimbotics. Until then it says it was simulation-verified on your computer. If the re-run does not match what it claims, it leaves the public Library and you are told why.</li>
         </ul>
+      </Section>
+      <Section title="Nimbotics Cloud">
+        <Suspense fallback={null}><CloudPlan /></Suspense>
       </Section>
       <Section title="Connected computers">
         <ConnectedComputers />

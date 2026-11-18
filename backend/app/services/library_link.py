@@ -166,13 +166,45 @@ def _why_not_usable(capsule: ExperienceCapsule) -> str | None:
     return None
 
 
-def plan_pull(registry: Registry, client: httpx.Client) -> PullPlan:
-    try:
-        answer = client.get("/api/skills")
-        answer.raise_for_status()
-        offered = answer.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise _unreachable(client) from exc
+CLOUD_SKILLS = "/api/cloud/skills"
+CLOUD_RUNS = "/api/cloud/runs"
+OLD_SKILLS = "/api/skills"
+OLD_RUNS = "/api/runs"
+
+
+@dataclass(frozen=True)
+class _Feed:
+    """Where this Library serves skills to engines: its cloud feed (D117), or the public list on an older Library."""
+
+    skills: str
+    runs: str
+    headers: dict[str, str]
+
+
+def _offered(client: httpx.Client, token: str | None) -> tuple[_Feed, list]:
+    headers = _bearer(token) if token else {}
+    feeds = (_Feed(CLOUD_SKILLS, CLOUD_RUNS, headers), _Feed(OLD_SKILLS, OLD_RUNS, {}))
+    for feed in feeds:
+        try:
+            answer = client.get(feed.skills, headers=feed.headers)
+        except httpx.HTTPError as exc:
+            raise _unreachable(client) from exc
+        if answer.status_code == 404 and feed.skills == CLOUD_SKILLS:
+            continue  # A Library from before D117 has no cloud feed; its public list is free.
+        if answer.status_code in (401, 402):
+            # 401: no account on the request, or a revoked token; 402: no live subscription. The Library says which.
+            raise LinkError(answer.status_code, _message(answer))
+        try:
+            answer.raise_for_status()
+            return feed, answer.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise _unreachable(client) from exc
+    raise _unreachable(client)
+
+
+def plan_pull(registry: Registry, client: httpx.Client, token: str | None = None) -> PullPlan:
+    """`token` is this computer's connection, when it has one; a Library that charges for its feed needs it."""
+    feed, offered = _offered(client, token)
     found, skipped = [], []
     capsules = []
     for item in offered:
@@ -184,7 +216,7 @@ def plan_pull(registry: Registry, client: httpx.Client) -> PullPlan:
         if registry.get_skill(capsule.skill_id) is not None:
             continue
         reason = _why_not_usable(capsule)
-        run = None if reason else _fetch_run(client, capsule)
+        run = None if reason else _fetch_run(client, capsule, feed)
         if reason is None and run is None:
             reason = "Its run could not be read."
         if reason:
@@ -194,9 +226,9 @@ def plan_pull(registry: Registry, client: httpx.Client) -> PullPlan:
     return PullPlan(tuple(found), tuple(skipped), {c.skill_id: c for c in capsules})
 
 
-def _fetch_run(client: httpx.Client, capsule: ExperienceCapsule) -> RunRecord | None:
+def _fetch_run(client: httpx.Client, capsule: ExperienceCapsule, feed: _Feed) -> RunRecord | None:
     try:
-        answer = client.get(f"/api/runs/{capsule.provenance.get('run_id')}")
+        answer = client.get(f"{feed.runs}/{capsule.provenance.get('run_id')}", headers=feed.headers)
         return RunRecord.model_validate(answer.json()) if answer.status_code == 200 else None
     except (httpx.HTTPError, ValueError, ValidationError):
         return None

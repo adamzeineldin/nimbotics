@@ -67,7 +67,9 @@ async def pull(request: Request, registry: Registry = Depends(get_registry),
     client = _client(request)
     async with _pulling:
         try:
-            plan = await run_in_threadpool(link.plan_pull, registry, client)
+            connection = _store().load()
+            plan = await run_in_threadpool(link.plan_pull, registry, client,
+                                           connection.token if connection else None)
         except LinkError as exc:
             raise HTTPException(exc.status_code, exc.detail) from exc
         added = []

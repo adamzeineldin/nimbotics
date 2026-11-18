@@ -16,7 +16,8 @@ os.environ["NIMBOTICS_ARTIFACT_DIR"] = str(_TMP / "artifacts")
 for _key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET",
              "NIMBOTICS_SESSION_SECRET", "NIMBOTICS_APP_URL", "DATABASE_URL", "NIMBOTICS_S3_ENDPOINT",
              "NIMBOTICS_S3_BUCKET", "NIMBOTICS_S3_ACCESS_KEY_ID", "NIMBOTICS_S3_SECRET_ACCESS_KEY",
-             "NIMBOTICS_S3_PUBLIC_URL"):
+             "NIMBOTICS_S3_PUBLIC_URL", "NIMBOTICS_BILLING", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
+             "STRIPE_PRICE_ID"):
     os.environ[_key] = ""
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
