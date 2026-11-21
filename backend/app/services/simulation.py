@@ -24,6 +24,8 @@ from app.config import (
 from app.services.robot_adapter import Contact, RobotAdapter
 
 FrameHook = Callable[[mujoco.MjData], None]
+# Sees the state and the joint setpoint the path asked for at that step (services/recording.py).
+SampleHook = Callable[[mujoco.MjData, np.ndarray], None]
 
 
 @dataclass(frozen=True)
@@ -98,11 +100,15 @@ def execute_path(
     max_settle_seconds: float = MAX_SETTLE_SECONDS,
     gravity_comp: bool = True,
     max_speed: float = MAX_JOINT_SPEED_RAD_S,
+    sample_hook: SampleHook | None = None,
 ) -> ExecutionResult:
     """Execute waypoints from the current state of `data` and record what happened.
 
     After the last interpolated setpoint the servos keep tracking the final
     waypoint until joints settle (or max_settle_seconds elapses).
+
+    frame_hook and sample_hook are called together, once per video frame and at the final state, so a recording
+    has one sample per frame and the last one is where the robot ended. Neither may change `data`.
     """
     model = adapter.model
     dt = model.opt.timestep
@@ -117,13 +123,20 @@ def execute_path(
         data.ctrl[adapter.actuator_idx] = adapter.servo_command(data, q_cmd, gravity_comp)
         mujoco.mj_step(model, data)
         recorder.observe(data, step)
-        if frame_hook is not None and step % frame_every == 0:
-            frame_hook(data)
+        if step % frame_every == 0:
+            if frame_hook is not None:
+                frame_hook(data)
+            if sample_hook is not None:
+                sample_hook(data, q_cmd)
         step += 1
         if step >= len(path) and _settled(adapter, data, path[-1]):
             break
-    if frame_hook is not None:
-        frame_hook(data)
+    # The final state, unless the last step was already captured (so no instant appears twice).
+    if (step - 1) % frame_every != 0:
+        if frame_hook is not None:
+            frame_hook(data)
+        if sample_hook is not None:
+            sample_hook(data, path[-1])
     final_pos = adapter.fk(data)
     return ExecutionResult(
         final_q=tuple(float(v) for v in adapter.arm_q(data)),

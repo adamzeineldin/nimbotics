@@ -157,9 +157,39 @@ export interface RobotPassport {
   capabilities: CapabilityEvidence[];
   simulation_assumptions: string[];
   calibration_status: string;
+  /** The whole robot (base, wheels, motors, instruments); null on a passport from an engine older than profiles. */
+  profile?: RobotProfile | null;
   field_provenance: Record<string, Provenance>;
   created_at: string;
   compute_seconds: number;
+}
+
+export type RobotKind = "arm" | "multi_limb" | "mobile_base" | "mobile_manipulator" | "legged" | "aerial" | "other";
+export type InstrumentKind = "imu" | "range" | "camera" | "joint_state" | "force_torque" | "contact" | "pose" | "gps" | "other";
+export interface WheelInfo {
+  joint: string; body: string; radius_m: number | null; position: Vec3; evidence: "shape" | "name";
+  driven: boolean; actuator: string | null; swivel_joint: string | null; steer_joint: string | null;
+  /** Free rollers round the rim (an omni or mecanum wheel). */
+  rollers?: number;
+}
+export interface Instrument {
+  kind: InstrumentKind; name: string; mounted_on: string; channels: string[]; channel_count: number;
+  measures: string[]; targets: string[]; readings: number;
+  /** "urdf_gazebo": only declared in the uploaded URDF; MuJoCo does not simulate it. */
+  source: "model" | "urdf_gazebo"; simulated: boolean; details: Record<string, number | string>;
+}
+/** What kind of robot a model is and what it carries, read from the model (backend models/robot_profile.py). */
+export interface RobotProfile {
+  schema_version: string; kind: RobotKind; kind_reasons: string[];
+  read_from: "original_model" | "prepared_model";
+  base: { body: string; mobility: "fixed" | "floating" | "planar"; note: string };
+  drive: "differential" | "multi_wheel" | "omni" | "steered" | "unknown" | null;
+  wheels: WheelInfo[];
+  /** Each lists its own joints; carried_by is the limb it hangs from (a torso's arms, a hand's fingers). */
+  limbs: { tool_body: string; joints: string[]; carried_by?: string | null }[];
+  actuators: { name: string; kind: "position" | "velocity" | "torque" | "other"; drives: string; transmission: string; ctrl_range: [number, number] | null }[];
+  instruments: Instrument[];
+  moving_joints: number; mass_kg: number; notes: string[];
 }
 
 export type RunStatus =
@@ -486,6 +516,8 @@ export interface UploadResult { robot: RobotSummary | null; model: StoredModel |
 /** An uploaded robot kept as a model only: stored and shown, but it cannot run tasks. */
 export interface StoredModel {
   robot_id: string; name: string; joints: number; bodies: number; notes: string[]; snapshot_url: string;
+  /** Null on a model stored before profiles existed. */
+  profile?: RobotProfile | null;
   created_at: string; uploaded_by: string | null; visibility: Visibility; mine: boolean;
   published_by?: string | null; published_at?: string | null;
 }

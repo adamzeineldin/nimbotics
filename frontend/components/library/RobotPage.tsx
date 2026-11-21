@@ -4,9 +4,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useApiUrl } from "@/lib/backend";
 import { fmtMetres } from "@/lib/format";
+import { profileHeadline } from "@/lib/profileWords";
 import { useApi } from "@/lib/useApi";
 import type { RobotPassport, RobotSummary } from "@/lib/types";
 import { PassportView } from "../PassportView";
+import { ProfileSummary } from "../robots/ProfileSummary";
 import type { TaskGroup } from "../skills/grouping";
 import { Disclosure, ErrorNote } from "../ui";
 import { BackButton } from "./BackButton";
@@ -92,6 +94,11 @@ export function RobotPage({ robot, robots, groups, layoutName, onChange, onShare
         </section>
       </div>
       {passport.error && <ErrorNote message={passport.error} />}
+      {passport.data?.profile && (
+        <Disclosure summary="The whole robot" hint={profileHeadline(passport.data.profile)}>
+          <ProfileSummary profile={passport.data.profile} />
+        </Disclosure>
+      )}
       {passport.data && (
         <Disclosure summary="Technical sheet" hint="joint limits, motors, workspace">
           <PassportView passport={passport.data} />

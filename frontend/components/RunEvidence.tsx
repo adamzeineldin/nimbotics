@@ -1,6 +1,7 @@
 import { useApiUrl } from "@/lib/backend";
 import { fmtM, fmtRad, fmtSec, fmtTime } from "@/lib/format";
 import type { RunEvent, RunRecord } from "@/lib/types";
+import { RecordingPanel } from "./run/RecordingPanel";
 import { Term } from "./Term";
 import { Badge, Stat, StatusBadge } from "./ui";
 
@@ -64,6 +65,7 @@ export function RunEvidence({ run, split = false }: { run: RunRecord; split?: bo
         </ul>
       )}
       {run.error && <p className="text-xs text-bad">Error: {run.error}</p>}
+      <RecordingPanel run={run} />
       </div>
       </div>
     </div>

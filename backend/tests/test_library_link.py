@@ -26,7 +26,8 @@ from app.main import create_app
 from app.models.skill import ExperienceCapsule
 from app.models.verification import Verification
 from app.services import library_link, storage
-from app.services.library_link import make_bundle, pull_links_absolute
+from app.models.run import RunRecord
+from app.services.library_link import for_library, make_bundle, pull_links_absolute
 from app.services.registry import Registry, utcnow
 from tests import factories
 
@@ -118,7 +119,9 @@ def learned(world) -> dict:
         assert started.status_code == 202, started.text
         run = _wait(world["engine"], started.json()["run_id"])
     assert run["status"] == "succeeded", run.get("error")
-    return run
+    assert "recording" in run["artifacts"]
+    # As an engine sends it: the Library takes pictures and video only, so a recording's own files stay behind.
+    return for_library(RunRecord.model_validate(run)).model_dump(mode="json", exclude={"mine"})
 
 
 def _engine_registry(world) -> Registry:
@@ -136,7 +139,11 @@ def _real_bundle(world, learned) -> tuple[dict, dict]:
 
 
 def _zip(run: dict, capsule: dict, files: dict[str, bytes] | None = None) -> bytes:
-    """A bundle as an engine sends it; each file sits under files/ with its path inside the run folder."""
+    """A bundle as an engine sends it; each file sits under files/ with its path inside the run folder.
+
+    Like library_link.for_library, it leaves out links to files the Library does not take (a recording's numbers).
+    """
+    run = {**run, "artifacts": {k: v for k, v in run["artifacts"].items() if v.endswith((".png", ".mp4"))}}
     links = {Path(v).name: PNG if v.endswith(".png") else MP4 for v in run["artifacts"].values()}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
@@ -144,6 +151,11 @@ def _zip(run: dict, capsule: dict, files: dict[str, bytes] | None = None) -> byt
         for name, data in (links if files is None else files).items():
             z.writestr(f"files/{name}", data)
     return out.getvalue()
+
+
+def _sent_files(run: dict) -> list[str]:
+    """Names of the run's files an engine sends: pictures and video, not a recording's numbers."""
+    return [Path(v).name for v in run["artifacts"].values() if v.endswith((".png", ".mp4"))]
 
 
 def _fresh(run: dict, capsule: dict) -> tuple[dict, dict]:
@@ -233,7 +245,7 @@ def test_imported_files_land_in_the_run_folder_of_the_library(world, alice, lear
     run, capsule = _fresh(*_real_bundle(world, learned))
     assert _send(world["site"], alice.token(), _zip(run, capsule)).status_code == 201
     folder = imports_api.ARTIFACT_DIR / "runs" / run["run_id"]
-    assert sorted(p.name for p in folder.iterdir()) == sorted(Path(v).name for v in run["artifacts"].values())
+    assert sorted(p.name for p in folder.iterdir()) == sorted(_sent_files(run))
 
 
 class _DownStore:
@@ -258,7 +270,7 @@ def test_imported_files_are_in_the_bucket_before_the_import_answers(world, alice
                       .get("Contents", [])}
         finally:
             storage.use_store(previous)
-    assert stored == {prefix + Path(v).name for v in run["artifacts"].values()}
+    assert stored == {prefix + name for name in _sent_files(run)}
 
 
 def test_an_import_whose_files_cannot_be_stored_saves_nothing(world, alice, learned):
@@ -714,10 +726,18 @@ def test_make_bundle_only_holds_the_files_the_library_takes(tmp_path):
     (folder / "execution.mp4").write_bytes(MP4)
     (folder / "final.png").write_bytes(PNG)
     (folder / "notes.txt").write_text("private")
+    (folder / "recording.json").write_text("{}")
+    (folder / "recording.npz").write_bytes(b"PK")
     capsule = factories.capsule("skill_x")
-    from app.models.run import RunRecord
+    own = "/artifacts/runs/r1/"
     run = RunRecord(run_id="r1", run_type="discover", status="succeeded", task_seed=1, planner="p", simulator="s",
-                    created_at=utcnow())
-    data = make_bundle(run, capsule, tmp_path)
-    names = zipfile.ZipFile(io.BytesIO(data)).namelist()
-    assert sorted(names) == ["files/execution.mp4", "files/final.png", "manifest.json"]
+                    created_at=utcnow(), results={"recording": {"samples": 3}},
+                    artifacts={"video": own + "execution.mp4", "poster": own + "final.png",
+                               "recording": own + "recording.json", "recording_data": own + "recording.npz"})
+    archive = zipfile.ZipFile(io.BytesIO(make_bundle(run, capsule, tmp_path)))
+    assert sorted(archive.namelist()) == ["files/execution.mp4", "files/final.png", "manifest.json"]
+    # A recording's numbers stay on the engine: the copy the Library gets has no link to a file it was not sent.
+    sent = json.loads(archive.read("manifest.json"))["run"]
+    assert sent["artifacts"] == {"video": own + "execution.mp4", "poster": own + "final.png"}
+    assert sent["results"]["recording"] == {"samples": 3}
+    assert run.artifacts["recording"] == own + "recording.json"  # the engine's own record is unchanged

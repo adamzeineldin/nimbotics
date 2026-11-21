@@ -18,3 +18,4 @@ backend/app/data/demo
 backend/app/data/*.db
 design_handoff_nimbotics_ui
 assets
+backend/.model_zoo

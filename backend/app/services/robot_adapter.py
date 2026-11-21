@@ -206,11 +206,13 @@ class RobotAdapter:
     ) -> np.ndarray:
         """ctrl values for the position servos to track q_target.
 
-        With gravity_comp, the servo setpoint is offset by qfrc_bias / kp so the
-        servo's steady-state force cancels gravity and Coriolis terms computed
-        by MuJoCo for the current simulated state.
+        With gravity_comp, the servo setpoint is offset by (qfrc_bias - qfrc_gravcomp) / kp so the
+        servo's steady-state force cancels the gravity and Coriolis terms computed by MuJoCo for the
+        current simulated state. qfrc_gravcomp is the gravity the model already cancels itself (links with
+        gravcomp, as many manufacturer models have): adding it again would push the arm up by its own weight.
         """
-        ctrl = q_target + (data.qfrc_bias[self.dof_idx] / self.kp if gravity_comp else 0.0)
+        uncancelled = data.qfrc_bias[self.dof_idx] - data.qfrc_gravcomp[self.dof_idx]
+        ctrl = q_target + (uncancelled / self.kp if gravity_comp else 0.0)
         return np.clip(ctrl, self.ctrl_lower, self.ctrl_upper)
 
     def within_limits(self, q: np.ndarray, tol: float = 1e-6) -> bool:

@@ -22,6 +22,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -40,6 +41,7 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_UNPACKED_BYTES = 80 * 1024 * 1024
 MAX_FILES = 400
 MAX_UPLOADED_ROBOTS = 40
+MAX_NAMED_MODELS = 6  # top-level model files named in a refusal
 MODEL_EXTS = {".xml", ".urdf"}
 ASSET_EXTS = {".stl", ".obj", ".msh", ".png"}
 SCENE_FILE = "nimbotics_scene.xml"
@@ -56,6 +58,10 @@ log = logging.getLogger(__name__)
 
 class UploadError(ValueError):
     """Shown to the user as is: says what is wrong with the upload and how to fix it."""
+
+
+class NoArmFound(UploadError):
+    """The robot has no limb that could be the arm (a wheelchair, a wheeled base): it can be kept as a model."""
 
 
 @dataclass(frozen=True)
@@ -131,23 +137,43 @@ def find_model(dest: Path) -> Path:
     if not files:
         raise UploadError("No .xml or .urdf model was found in the upload.")
     urdfs = [p for p in files if p.suffix.lower() == ".urdf"]
-    if len(urdfs) == 1:
+    mjcf = [p for p in files if p.suffix.lower() == ".xml" and _root_tag(p) == "mujoco"]
+    # A URDF beside a MuJoCo model is what that model was made from: the MuJoCo one carries the motors and sensors.
+    # A ROS package's other .xml files (package.xml, launch files) are not models at all.
+    if not mjcf and len(urdfs) == 1:
         return urdfs[0]
-    scenes = [p for p in files if p.name == "scene.xml"]
+    candidates = mjcf or files
+    scenes = [p for p in candidates if p.name == "scene.xml"]
     if len(scenes) == 1:
         return scenes[0]
-    included = {(p.parent / inc).resolve() for p in files for inc in _includes(p)}
-    tops = [p for p in files if p.resolve() not in included]
+    included = {(p.parent / ref).resolve() for p in candidates for ref in _includes(p)}
+    tops = [p for p in candidates if p.resolve() not in included]
     if len(tops) != 1:
-        raise UploadError("The upload holds several top-level models; keep one (or name it scene.xml).")
+        listed = ", ".join(p.relative_to(dest).as_posix() for p in tops[:MAX_NAMED_MODELS])
+        more = f" and {len(tops) - MAX_NAMED_MODELS} more" if len(tops) > MAX_NAMED_MODELS else ""
+        raise UploadError(f"The upload holds several top-level models ({listed}{more}); keep one "
+                          "(or name it scene.xml).")
     return tops[0]
 
 
-def _includes(path: Path) -> list[str]:
+def _root(path: Path) -> ET.Element | None:
     try:
-        return [e.get("file", "") for e in ET.parse(path).getroot().iter("include")]
-    except ET.ParseError:
+        return ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return None
+
+
+def _root_tag(path: Path) -> str:
+    root = _root(path)
+    return "" if root is None else root.tag
+
+
+def _includes(path: Path) -> list[str]:
+    """Files a model pulls in: <include>, and the sub-models it attaches (<asset><model file=...>)."""
+    root = _root(path)
+    if root is None:
         return []
+    return [e.get("file", "") for tag in ("include", "model") for e in root.iter(tag)]
 
 
 # ---------------------------------------------------------------- 2. check_xml
@@ -156,6 +182,10 @@ def check_xml(dest: Path) -> None:
         if path.suffix.lower() not in MODEL_EXTS:
             continue
         raw = path.read_bytes()
+        try:
+            raw.decode("utf-8")  # the DOCTYPE check reads bytes, which another encoding (UTF-16) would slip past
+        except UnicodeDecodeError as exc:
+            raise UploadError(f"{path.name} must be saved as UTF-8 text.") from exc
         if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
             raise UploadError(f"{path.name}: DOCTYPE and entity declarations are not allowed.")
         try:
@@ -298,8 +328,8 @@ def _resolve_tool(model: mujoco.MjModel, hint: str | None) -> tuple[int, str | N
         raise UploadError(f"No site or body named {hint!r} in the model.")
     ends = arm_ends(model)
     if not ends:
-        raise UploadError(f"No arm of {MIN_DOF} to {MAX_DOF} joints was found (the longest limb has "
-                          f"{_longest_limb(model)}). You can keep it as a model only.")
+        raise NoArmFound(f"No arm of {MIN_DOF} to {MAX_DOF} joints was found (the longest limb has "
+                         f"{_longest_limb(model)}). You can keep it as a model only.")
     if len(ends) > 1:
         if any(not model.body(b).name for b in ends):
             raise UploadError("Every limb that could be the arm needs a body name in the model.")
@@ -389,6 +419,12 @@ def normalize(model_file: Path, dest: Path, tool_hint: str | None, replace_servo
                 act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE
         notes.append(f"Added {len(joints)} position servos ({SERVO_HZ:.0f} Hz, critically damped); "
                      + ("the model's own could not hold the arm still in simulation." if own_servos else "the model had none."))
+        # The servos' damping is sized for the arm's heaviest pose. MuJoCo's default Euler integrator applies motor
+        # damping explicitly, which diverges at a pose where a joint turns little inertia (an arm standing straight
+        # up); implicitfast integrates it implicitly, as the catalog arms' own models do.
+        if spec.option.integrator == mujoco.mjtIntegrator.mjINT_EULER:
+            spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+            notes.append("Simulation integrator set to implicitfast so the added servos stay stable in every pose.")
     if held is not None:
         _add_home(spec, held)
     elif not any(k.name == "home" for k in spec.keys):
@@ -397,9 +433,7 @@ def normalize(model_file: Path, dest: Path, tool_hint: str | None, replace_servo
     if not any(g.name == "floor" for g in spec.worldbody.geoms):
         _add_floor(spec)
         notes.append("Added a floor and lights.")
-    spec.meshdir = _relative_dir(spec.meshdir, model_file.parent, dest)
-    spec.texturedir = _relative_dir(spec.texturedir, model_file.parent, dest)
-    (dest / SCENE_FILE).write_text(spec.to_xml(), encoding="utf-8")
+    (dest / SCENE_FILE).write_text(_scene_text(spec, model_file, dest), encoding="utf-8")
     tool_name = model.body(tool).name
     mount = _mount(_compile(_load_spec(dest / SCENE_FILE)), tool_name)
     if mount is not None:
@@ -439,10 +473,13 @@ def describe_model(model_file: Path, dest: Path) -> tuple[mujoco.MjModel, list[s
     if not any(g.name == "floor" for g in spec.worldbody.geoms):
         _add_floor(spec)
         notes.append("Added a floor and lights for its picture.")
-    spec.meshdir = _relative_dir(spec.meshdir, model_file.parent, dest)
-    spec.texturedir = _relative_dir(spec.texturedir, model_file.parent, dest)
-    (dest / SCENE_FILE).write_text(spec.to_xml(), encoding="utf-8")
+    (dest / SCENE_FILE).write_text(_scene_text(spec, model_file, dest), encoding="utf-8")
     return _compile(_load_spec(dest / SCENE_FILE)), notes
+
+
+def load_model(model_file: Path) -> mujoco.MjModel:
+    """The upload compiled as it is, with nothing added or removed (for its profile)."""
+    return _compile(_load_spec(model_file))
 
 
 def moving_joints(model: mujoco.MjModel) -> int:
@@ -461,6 +498,52 @@ def _compile(spec: mujoco.MjSpec) -> mujoco.MjModel:
         return spec.compile()
     except Exception as exc:  # noqa: BLE001 - any compile problem is the upload's
         raise UploadError(f"MuJoCo could not load the model: {exc}") from exc
+
+
+def _scene_text(spec: mujoco.MjSpec, model_file: Path, dest: Path) -> str:
+    """The prepared scene as XML, with its mesh and texture folders pointed at dest (where it is written).
+
+    A part attached from another file keeps its meshes in that file's own mesh folder. MuJoCo remembers that while
+    the spec is in memory, but the XML it writes records one folder for the whole scene, so a file that is not in
+    that folder is found by name inside the upload and its path is written out in full.
+    """
+    spec.meshdir = _relative_dir(spec.meshdir, model_file.parent, dest)
+    spec.texturedir = _relative_dir(spec.texturedir, model_file.parent, dest)
+    text = spec.to_xml()
+    root = ET.fromstring(text)
+    moved = False
+    for tag, folder in (("mesh", spec.meshdir), ("hfield", spec.meshdir), ("texture", spec.texturedir)):
+        base = dest / folder
+        for asset in root.iterfind(f"asset/{tag}"):
+            file = asset.get("file")
+            if not file or (base / file).is_file():
+                continue
+            found = _asset_file(dest, file)
+            if found is not None:
+                asset.set("file", Path(os.path.relpath(found, base)).as_posix())
+                moved = True
+    return ET.tostring(root, encoding="unicode") if moved else text
+
+
+def _asset_folders(dest: Path) -> list[Path]:
+    """Every folder a model file in the upload names as its mesh, texture or asset folder."""
+    folders: list[Path] = []
+    for path in sorted(p for p in dest.rglob("*") if p.suffix.lower() in MODEL_EXTS):
+        root = _root(path)
+        for compiler in ([] if root is None else root.iter("compiler")):
+            folders.extend((path.parent / compiler.get(attr, "")).resolve()
+                           for attr in ("meshdir", "texturedir", "assetdir") if compiler.get(attr))
+    return [f for f in dict.fromkeys(folders) if f.is_relative_to(dest.resolve())]
+
+
+def _asset_file(dest: Path, file: str) -> Path | None:
+    """Where in the upload an asset file is: in a folder some model file declares, else the one file of that name."""
+    declared = list(dict.fromkeys(f / file for f in _asset_folders(dest) if (f / file).is_file()))
+    if len(declared) == 1:
+        return declared[0]
+    name = PurePosixPath(file).name
+    named = [p for p in dest.rglob("*") if p.name == name and p.is_file()]  # an exact name, not a glob pattern
+    return named[0] if len(named) == 1 else None
 
 
 def _relative_dir(value: str, model_dir: Path, dest: Path) -> str:
@@ -546,6 +629,6 @@ def _restore(robot_id: str) -> None:
         log.info("Fetched uploaded robot %s from the file store (%d files)", robot_id, count)
 
 
-__all__ = ["UploadError", "check_xml", "decl_from_json", "decl_to_json", "find_model", "flatten_meshes",
-           "load_uploaded", "make_decl", "new_upload_folder", "normalize", "register", "unpack", "unregister",
+__all__ = ["NoArmFound", "UploadError", "check_xml", "decl_from_json", "decl_to_json", "find_model", "flatten_meshes",
+           "load_model", "load_uploaded", "make_decl", "new_upload_folder", "normalize", "register", "unpack", "unregister",
            "with_task_distance", "HOLD_DRIFT_LIMIT_M", "MAX_UPLOAD_BYTES"]

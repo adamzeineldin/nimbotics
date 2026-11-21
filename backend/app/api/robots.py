@@ -20,7 +20,7 @@ from app.services.motion_check import default_target, motion_check
 from app.services.registry import Registry
 from app.services.robot_catalog import ROBOTS
 from app.services.storage import StoreError
-from app.services.uploads import MAX_UPLOAD_BYTES, ArmChoiceNeeded, UploadError
+from app.services.uploads import MAX_UPLOAD_BYTES, ArmChoiceNeeded, NoArmFound, UploadError
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ async def upload_robot(
     name: str = Query(min_length=1, max_length=40, pattern=r"^[\w .()+-]+$"),
     filename: str = Query(min_length=1, max_length=120),
     tool: str | None = Query(default=None, max_length=64, pattern=r"^[\w./-]+$"),
-    mode: Literal["arm", "model_only"] = "arm",
+    mode: Literal["auto", "arm", "model_only"] = "arm",
     registry: Registry = Depends(get_registry),
     worker: SimulationWorker = Depends(get_job_worker),
     user: User | None = Depends(require_user),
@@ -89,15 +89,28 @@ async def upload_robot(
 
     mode=arm runs tasks with one arm of it; when several limbs could be the arm, the answer is 409 with
     `detail.options` and the upload is repeated with `tool` set to one. mode=model_only stores it without an arm.
+    mode=auto takes any robot: it runs tasks with its arm if it has one, and a robot with no arm (a wheelchair, a
+    wheeled base, a quadruped whose only limbs are the legs it stands on) is stored as a model instead of being
+    refused. A leg is offered as the arm only beside limbs that are not legs, or when `tool` names it. Either way the answer carries the robot's profile:
+    its kind, base, wheels, motors and instruments (models/robot_profile.py).
     """
     data = await read_body(request, MAX_UPLOAD_BYTES)
+
+    async def store() -> UploadResult:
+        stored = await worker.call(fleet.store_model, worker, registry, filename, data, name.strip(),
+                                   started_by(user), owner_of(user))
+        return UploadResult(model=stored, notes=stored.notes)
+
     try:
         if mode == "model_only":
-            stored = await worker.call(fleet.store_model, worker, registry, filename, data, name.strip(),
-                                       started_by(user), owner_of(user))
-            return UploadResult(model=stored, notes=stored.notes)
-        passport, notes = await worker.call(fleet.upload_robot, worker, registry, filename, data, name.strip(),
-                                            tool or None, started_by(user), owner_of(user))
+            return await store()
+        try:
+            passport, notes = await worker.call(fleet.upload_robot, worker, registry, filename, data, name.strip(),
+                                                tool or None, started_by(user), owner_of(user))
+        except NoArmFound:
+            if mode != "auto":
+                raise
+            return await store()
     except ArmChoiceNeeded as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, {
             "message": str(exc), "options": [{"tool": o.tool, "joints": o.joints} for o in exc.options]}) from exc

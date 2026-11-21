@@ -12,6 +12,7 @@ from app.config import ARTIFACT_DIR, REACH_TOLERANCE_M
 from app.models.run import RunRecord
 from app.services.jobs import RunContext
 from app.services.kinematics import make_seeds, solve_ik
+from app.services.recording import EpisodeRecorder, artifact_url, observer_clip, record_outcome
 from app.services.render import FrameRecorder
 from app.services.robot_adapter import RobotAdapter
 from app.services.robot_catalog import get_robot_decl
@@ -74,13 +75,15 @@ def _execute_and_verify(
     out_dir = ARTIFACT_DIR / "runs" / ctx.run_id
     data = adapter.new_data()
     ctx.event("executing", f"Jogging {adapter.joints[0].name} by {jog[0] - home[0]:+.3f} rad")
-    with FrameRecorder(adapter.model, on_frame=ctx.live("Jog, return home, then reach")) as rec:
-        jog_res = execute_path(adapter, data, [home, jog], frame_hook=rec.capture)
+    with FrameRecorder(adapter.model, on_frame=ctx.live("Jog, return home, then reach")) as rec, \
+            EpisodeRecorder(adapter, out_dir) as episode:
+        jog_res = execute_path(adapter, data, [home, jog], frame_hook=rec.capture, sample_hook=episode.sample)
         achieved = jog_res.final_q[0] - float(home[0])
         ctx.event("executing", "Returning home, then executing IK reach")
-        reach = execute_path(adapter, data, [jog, home, path[3]], frame_hook=rec.capture)
+        reach = execute_path(adapter, data, [jog, home, path[3]], frame_hook=rec.capture, sample_hook=episode.sample)
         video = rec.save_mp4(out_dir / "motion.mp4")
         poster = rec.save_png(rec.frames[-1], out_dir / "final.png")
+        observer = observer_clip(artifact_url(video), rec.frames)
 
     ctx.event("verifying", "Checking endpoint error, contacts and joint limits")
     err = float(np.linalg.norm(np.array(reach.final_ee_pos) - np.array(target)))
@@ -96,6 +99,7 @@ def _execute_and_verify(
     checks = {k: bool(v) for k, v in checks.items()}
     success = all(checks.values())
     failed = [k for k, v in checks.items() if not v]
+    recorded, recorded_files = record_outcome(episode, ctx.run_id, success, observer)
     return ctx.finish(
         success,
         "Motion check passed" if success else f"Motion check failed: {', '.join(failed)}",
@@ -120,13 +124,11 @@ def _execute_and_verify(
             "settle_seconds": reach.settle_seconds,
             "ee_trace": [list(p) for p in reach.ee_trace],
             "tolerance_m": REACH_TOLERANCE_M,
+            **recorded,
         },
         artifacts={
-            "video": _artifact_url(video),
-            "poster": _artifact_url(poster),
+            "video": artifact_url(video),
+            "poster": artifact_url(poster),
+            **recorded_files,
         },
     )
-
-
-def _artifact_url(path) -> str:
-    return "/artifacts/" + path.relative_to(ARTIFACT_DIR).as_posix()

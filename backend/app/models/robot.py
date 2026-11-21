@@ -13,9 +13,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.robot_profile import RobotProfile
 from app.models.sharing import Visibility
 
-PASSPORT_SCHEMA_VERSION = "1.1"
+# 1.2: every passport carries a profile of the whole robot (models/robot_profile.py).
+PASSPORT_SCHEMA_VERSION = "1.2"
 
 Provenance = Literal["declared", "model", "measured"]
 Vec3 = tuple[float, float, float]
@@ -104,6 +106,9 @@ class RobotPassport(_Frozen):
     # Arm body pairs already touching in the model's home pose; excluded from contact (scene.resting_self_contacts).
     resting_contacts_excluded: list[str] = []
     calibration_status: str
+    # The whole robot, not only the arm that runs: base, wheels, motors, instruments. None on a passport stored
+    # before schema 1.2 (it is recomputed at the next start).
+    profile: RobotProfile | None = None
     field_provenance: dict[str, Provenance]
     created_at: datetime
     compute_seconds: float
@@ -140,6 +145,8 @@ class StoredModel(_Frozen):
     joints: int
     bodies: int
     notes: list[str] = Field(default_factory=list)
+    # What kind of robot it is and what it carries; None on a model stored before profiles existed.
+    profile: RobotProfile | None = None
     snapshot_url: str
     created_at: datetime
     uploaded_by: str | None = None

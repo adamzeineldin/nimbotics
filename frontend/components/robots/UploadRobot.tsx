@@ -3,9 +3,11 @@
 import { useRef, useState } from "react";
 import { ApiError, uploadRobot } from "@/lib/api";
 import { useBase, useOnEngine } from "@/lib/backend";
+import { isNoArmRefusal, profileHeadline } from "@/lib/profileWords";
 import type { ArmOption, UploadResult } from "@/lib/types";
 import { ActButton } from "../auth/SignIn";
 import { Disclosure, ErrorNote } from "../ui";
+import { ProfileSummary } from "./ProfileSummary";
 
 const EXAMPLE = "/examples/nimbotics-capsule-arm.xml";
 
@@ -17,6 +19,10 @@ function armOptions(e: unknown): ArmOption[] | null {
   return Array.isArray(options) ? options : null;
 }
 
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message.replace(/^\d+: /, "") : "The upload failed";
+}
+
 /** "left_wrist_yaw_link" → "left wrist yaw link". */
 function limbName(tool: string): string {
   return tool.replace(/[_/]+/g, " ").trim();
@@ -25,7 +31,8 @@ function limbName(tool: string): string {
 /**
  * Upload your own robot (MJCF, URDF or a zip with meshes); the backend checks, completes and measures it. Any robot
  * may carry an arm: when several limbs could be the arm the uploader picks one, and the rest is held still. A robot
- * with no usable arm (or one the uploader only wants to keep) is stored as a model only.
+ * with no arm (a wheelchair, a wheeled base) is not refused: it is stored as a model, and what was read from it
+ * (kind, base, wheels, motors, sensors) is shown.
  */
 export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void }) {
   const base = useBase();
@@ -37,14 +44,23 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<ArmOption[] | null>(null);
-  const [noArm, setNoArm] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
 
   function reset() {
     setResult(null);
     setError(null);
     setOptions(null);
-    setNoArm(false);
+  }
+
+  /** One upload; a robot the engine refuses only for having no arm is sent again to be stored as a model. */
+  async function upload(picked: File, choice: Choice): Promise<UploadResult> {
+    const label = name.trim() || picked.name.replace(/\.[^.]+$/, "").slice(0, 40);
+    try {
+      return await uploadRobot(picked, label, { tool: choice.tool ?? (tool.trim() || undefined), modelOnly: choice.modelOnly }, base);
+    } catch (e: unknown) {
+      if (choice.modelOnly || !(e instanceof ApiError) || !isNoArmRefusal(e.status, messageOf(e))) throw e;
+      return uploadRobot(picked, label, { modelOnly: true }, base);
+    }
   }
 
   async function send(choice: Choice = {}) {
@@ -52,9 +68,7 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
     setBusy(true);
     reset();
     try {
-      const res = await uploadRobot(file, name.trim() || file.name.replace(/\.[^.]+$/, "").slice(0, 40), {
-        tool: choice.tool ?? (tool.trim() || undefined), modelOnly: choice.modelOnly,
-      }, base);
+      const res = await upload(file, choice);
       setResult(res);
       onAdded(res.robot?.robot_id ?? res.model?.robot_id ?? "");
     } catch (e: unknown) {
@@ -62,9 +76,7 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
       if (picks) {
         setOptions(picks);
       } else {
-        const message = e instanceof Error ? e.message.replace(/^\d+: /, "") : "The upload failed";
-        setError(message);
-        setNoArm(e instanceof ApiError && e.status === 422 && message.includes("model only"));
+        setError(messageOf(e));
       }
     } finally {
       setBusy(false);
@@ -76,8 +88,8 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
       <div>
         <h3 className="text-base font-medium">Upload your own robot</h3>
         <ul className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-ink-2" aria-label="What it accepts"
-          title="Nimbotics finds the arm and its tool, holds the rest of the robot still, adds motors and a resting pose if missing, checks it holds still in physics and measures its reach.">
-          {[".xml", ".urdf", ".zip with meshes", "an arm of 3–10 joints", "any robot as a model", "up to 20 MB"].map((t) => (
+          title="Any robot is read for what it is: its base, wheels, motors and sensors. If it has an arm, Nimbotics finds it and its tool, holds the rest still, adds motors and a resting pose if missing, checks it holds still in physics and measures its reach. A robot with no arm is stored as a model.">
+          {[".xml", ".urdf", ".zip with meshes", "any robot: wheels and sensors are read", "arms of 3–10 joints run tasks", "up to 20 MB"].map((t) => (
             <li key={t} className="rounded-full bg-panel-2 px-2.5 py-1 font-mono">{t}</li>
           ))}
           <li><a href={EXAMPLE} download className="ml-1 text-accent hover:underline">Example arm ↓</a></li>
@@ -122,11 +134,6 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
         </div>
       )}
       {error && <ErrorNote message={error} />}
-      {noArm && (
-        <ActButton onClick={() => void send({ modelOnly: true })} disabled={busy} className="pill text-xs">
-          Keep it as a model only (no tasks)
-        </ActButton>
-      )}
       {result && (
         <div className="rounded-xl border border-good/40 bg-panel px-4 py-3 text-sm" aria-live="polite">
           {result.robot && (
@@ -134,9 +141,11 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
               {onEngine ? "is on your computer" : "is in the fleet"}. Pick it in the Lab.</p>
           )}
           {result.model && (
-            <p className="text-good">✓ Stored the {result.model.name} ({result.model.joints} joints) as a model only. It is{" "}
-              {onEngine ? "on your computer" : "in the Library"} but cannot run tasks.</p>
+            <p className="text-good">✓ Stored the {result.model.name}
+              {result.model.profile ? ` (${profileHeadline(result.model.profile)})` : ` (${result.model.joints} joints)`} as a model. It is{" "}
+              {onEngine ? "on your computer" : "in the Library"}; only robots with an arm can run tasks so far.</p>
           )}
+          {result.model?.profile && <div className="mt-3"><ProfileSummary profile={result.model.profile} /></div>}
           <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-ink-2">
             {result.notes.map((n) => <li key={n}>{n}</li>)}
           </ul>

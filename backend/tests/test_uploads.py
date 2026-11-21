@@ -81,6 +81,15 @@ def test_example_arm_joins_the_fleet_and_learns_a_task(client):
     assert done["results"]["task"]["scene_id"] == "fence_v1_s42"
 
 
+def test_the_example_arm_moves_stably_under_its_added_servos(client):
+    """Its zero pose is straight up, where the first joint turns almost no inertia: servos sized for the arm's
+    heaviest pose must still not make the simulation blow up when it jogs from there."""
+    rid = next(x["robot_id"] for x in client.get("/api/robots").json() if x["short_name"] == "Capsule arm")
+    run = _wait(client, client.post(f"/api/robots/{rid}/motion-check", json={"seed": 7}).json()["run_id"])
+    assert run["status"] == "succeeded", run["events"][-1]["message"]
+    assert all(run["results"]["checks"].values())
+
+
 def test_same_model_twice_is_refused(client):
     r = _upload(client, "Capsule arm", EXAMPLE.name, EXAMPLE.read_bytes())
     assert r.status_code == 422 and "already stored" in r.json()["detail"]

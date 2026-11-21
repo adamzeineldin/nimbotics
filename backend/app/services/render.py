@@ -39,7 +39,7 @@ def render_unavailable_message(exc: BaseException, mode: str) -> str:
             "not a physics result.")
 
 
-def _open_renderer(model: mujoco.MjModel, height: int, width: int) -> mujoco.Renderer:
+def open_renderer(model: mujoco.MjModel, height: int, width: int) -> mujoco.Renderer:
     try:
         return mujoco.Renderer(model, height, width)
     except GL_FAILURES as exc:
@@ -69,7 +69,7 @@ class FrameRecorder:
         on_frame: FrameSink | None = None,
     ) -> None:
         self.model = model
-        self.renderer = _open_renderer(model, height, width)
+        self.renderer = open_renderer(model, height, width)
         self.camera = mujoco.MjvCamera()
         self.camera.lookat[:] = view.lookat
         self.camera.distance = view.distance

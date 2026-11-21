@@ -20,13 +20,14 @@ from app.models.robot import (
     RobotSummary,
     StoredModel,
 )
+from app.models.robot_profile import RobotProfile
 from app.models.skill import ExperienceCapsule
 from app.services.jobs import SimulationWorker
 from app.services.passports import build_passport, model_dir_hash
 from app.services.registry import EVERYONE, Registry, Viewer, utcnow
 from app.services.render import CameraView, FrameRecorder
 from app.models.sharing import can_see, initial_visibility
-from app.services import model_store, storage, uploads
+from app.services import model_store, robot_profile, storage, uploads
 from app.services.robot_adapter import RobotAdapter
 from app.services.scene import build_model
 from app.services.simulation import execute_path
@@ -46,17 +47,28 @@ def snapshot_url(robot_id: str) -> str:
 
 
 def compute_passport(
-    worker: SimulationWorker, registry: Registry, robot_id: str, seed: int = 0
+    worker: SimulationWorker, registry: Registry, robot_id: str, seed: int = 0, profile: RobotProfile | None = None
 ) -> RobotPassport:
+    """profile: the whole uploaded robot, read before its arm was prepared (upload_robot). A later recompute keeps
+    the stored one, because the prepared model no longer holds the parts that were held still."""
     decl = get_robot_decl(robot_id)
     adapter = worker.base_adapter(robot_id)
-    passport = build_passport(decl, adapter, seed=seed)
+    passport = build_passport(decl, adapter, seed=seed, profile=profile or _kept_profile(registry, decl))
     data = adapter.new_data()
     with FrameRecorder(adapter.model) as rec:
         rec.save_png(rec.capture(data), snapshot_path(robot_id))
     storage.push_artifact_later(snapshot_path(robot_id))
     log.info("Passport computed for %s in %.2fs", robot_id, passport.compute_seconds)
     return registry.save_passport(passport)
+
+
+def _kept_profile(registry: Registry, decl: RobotDecl) -> RobotProfile | None:
+    """An uploaded arm's stored profile of its original model, if it has one."""
+    if decl.source != "upload":
+        return None
+    stored = registry.get_passport(decl.robot_id)
+    kept = stored.profile if stored is not None else None
+    return kept if kept is not None and kept.read_from == "original_model" else None
 
 
 def fleet_ids(registry: Registry, viewer: Viewer = EVERYONE) -> list[str]:
@@ -180,6 +192,14 @@ def upload_robot(worker: SimulationWorker, registry: Registry, filename: str, da
         model_file = uploads.find_model(folder)
         if model_file.suffix.lower() == ".urdf":
             uploads.flatten_meshes(model_file.parent)
+        # Read the whole robot first: preparing the arm removes the wheels, motors and sensors it holds still.
+        model = uploads.load_model(model_file)
+        profile = robot_profile.describe(model, source_file=model_file)
+        # A limb the robot stands on is not its arm. The uploader can still name one (tool_hint) to run it as an arm.
+        if tool_hint is None and robot_profile.stands_on_all(model, profile, uploads.arm_ends(model)):
+            raise uploads.NoArmFound(
+                f"No arm of {uploads.MIN_DOF} to {uploads.MAX_DOF} joints was found: every limb that long is a leg "
+                "the robot stands on. You can keep it as a model only.")
         norm, decl, drift = _normalized_decl(robot_id, name, model_file, tool_hint, uploaded_by, replace_servos=False)
         if drift > uploads.HOLD_DRIFT_LIMIT_M and not any("Added" in n and "servos" in n for n in norm.notes):
             norm, decl, drift = _normalized_decl(robot_id, name, model_file, tool_hint, uploaded_by, replace_servos=True)
@@ -187,7 +207,7 @@ def upload_robot(worker: SimulationWorker, registry: Registry, filename: str, da
             raise uploads.UploadError(f"The arm cannot hold its home pose in physics (it moves {drift * 1000:.0f} mm "
                                       "in one second). Check its masses, joint damping and actuators.")
         uploads.register(decl)
-        passport = compute_passport(worker, registry, robot_id)
+        passport = compute_passport(worker, registry, robot_id, profile=profile)
         decl = uploads.with_task_distance(decl, passport.workspace.max_reach_m)
         uploads.register(decl)
         # The files go to the file store before the robot is recorded, so a recorded robot is never fileless.
@@ -215,10 +235,12 @@ def store_model(worker: SimulationWorker, registry: Registry, filename: str, dat
         model_file = uploads.find_model(folder)
         if model_file.suffix.lower() == ".urdf":
             uploads.flatten_meshes(model_file.parent)
+        profile = robot_profile.describe(uploads.load_model(model_file), source_file=model_file)
         model, described = uploads.describe_model(model_file, folder)
         _whole_robot_snapshot(model, snapshot_path(robot_id))
         stored = StoredModel(robot_id=robot_id, name=name, joints=uploads.moving_joints(model), bodies=model.nbody - 1,
-                             notes=[*described, *notes], snapshot_url=snapshot_url(robot_id), created_at=utcnow(),
+                             notes=[*described, *notes], profile=profile,
+                             snapshot_url=snapshot_url(robot_id), created_at=utcnow(),
                              uploaded_by=uploaded_by, model_hash=model_dir_hash(folder))
         storage.push_upload(robot_id)
         storage.push_artifact_later(snapshot_path(robot_id))

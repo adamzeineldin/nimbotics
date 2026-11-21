@@ -1082,8 +1082,67 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
   Enterprise-only), so a Worker now fronts the site instead (D120); sign-in limits read the visitor's address it
   sends. `make test` 804 passed, 1 skipped (the folder also held another session's uncommitted robot-profile
   work); Worker tests 5 of 5.
+- 2026-11-18, cut over and retired: the Worker took nimbotics.net with no gap (health `library`, pages, assets, 11
+  skills, Google sign-in redirect and www 308 checked live). Before retiring Hetzner, every run in the database was
+  found in R2; 4 run folders on its disk had no database record and were left. Its containers were stopped, the
+  server powered off (site unaffected), then deleted with both primary IPs. The Cloudflare tunnel and its two DNS
+  records still exist but lead nowhere; the Worker answers first.
 
-## The engine as a Mac app; the site shows a placeholder instead of `git clone` ✅ local, ⬜ not deployed (2026-11-18)
+## Any robot can be uploaded: profiles for wheels, base, motors and sensors ✅ (2026-11-18, branch only, not deployed)
+
+- Every upload now gets a robot profile read from its model (D121): kind, base (fixed / floating / planar), wheels
+  (radius, driven, caster or steered), drive layout, limbs, motors and instruments. A wheelchair is no longer refused:
+  it is stored as a model with its profile. An uploaded arm keeps the profile of the whole robot it came on.
+- Sensors are grouped into instruments (IMU, range beams, camera with resolution, joint sensors, force/torque, touch,
+  pose). Sensors a URDF declares only in Gazebo tags are listed as declared and not simulated.
+- `POST /api/robots/upload?mode=auto`; `RobotPassport.profile` (schema 1.2, recomputed at the next engine start) and
+  `StoredModel.profile`. Library: the model card, the robot page ("The whole robot") and the upload result show it.
+- A code review found one high issue (a "nan" or "1e999" in a URDF sensor tag crashed the upload) and five medium ones
+  (name matching "wheelchair" as a wheel, a square part passing as round, a visual-only shape hiding the wheels, a
+  limited caster swivel read as steering, a UTF-16 file slipping past the DOCTYPE check). All are fixed with tests.
+  Left as is: detection cost grows with joints x shapes (fine for the 20 MB upload limit; not measured on a huge model).
+- Checked: `make test` 811 passed, 1 skipped (21 new tests in test_robot_profile.py, each run failing first);
+  `make smoke` 10 of 10 PASS; frontend `npm test` 46 passed (5 new in profileWords.test.mts), `tsc` and `eslint` clean.
+  In the browser against a throwaway local database: a sample wheelchair uploaded through the form was stored with 4
+  wheels (2 driven, 2 casters), differential drive, 2 motors and 4 instruments; a sample URDF chair listed its 3
+  declared sensors as not simulated; an uploaded mobile arm's page shows the whole robot.
+- Not done: nothing other than an arm can run tasks yet (no navigation planner or driving controller); sensor readings
+  and camera frames are not recorded during runs; no dataset export; no way to declare a sensor the model file leaves
+  out; tested on hand-written sample models only, not on a real wheelchair URDF with meshes; xacro is not expanded.
+
+## Run recordings, more robot kinds, a stability fix for uploaded arms ✅ (2026-11-18, branch only, not deployed)
+
+- Every motion check and every final execution of a discover or transfer run now stores a recording (D123): joint
+  state, joint targets, motor commands, end-effector position, every sensor in the robot's model and a clip from
+  each of its cameras, one sample per video frame, with labels, units and the run's verdict. Failed executions are
+  recorded and labelled failed.
+- Recording reads a copy of the simulated state, so it cannot change a run: a test asserts the execution result is
+  identical with and without it. A recording that breaks or cannot be written never fails the run.
+- Run page: a "Recorded data" section lists the streams, plays the robot's camera clips and offers the two downloads.
+- Shared runs keep the recording's numbers on the engine; the Library copy carries the summary and the clips.
+- Robot kinds (D121 updated): arm, multi_limb, mobile_base, mobile_manipulator, legged, aerial, other. New test
+  cases: humanoid, quadrotor, car with steering, hand, a base that drives on joints (with and without an arm), an
+  arm on a rail, a gripper, a quadruped beside a loose object, a bolted-down gantry, a free body whose limbs do not
+  reach the ground, a one-legged hopper, adhesion motors.
+- Found while testing: the shipped example arm went unstable 0.036 s into its motion check (already so on the
+  committed code). Fixed in `uploads.normalize` (implicitfast when Nimbotics adds servos); it now passes at 0.12 mm.
+- A second code review found one high issue (a recording failure crashed a verified run) and several medium ones
+  (camera frames held in memory, the end-effector stream labelled base frame, a loose object hiding the robot's
+  base, a gantry read as a driving base, a floating hand read as legged). Fixed with tests, except the ones listed
+  under "Not done".
+- Checked: `make test` 837 passed, 1 skipped, 2 failed. The 2 failures are in tests/test_engine_cli.py, which other
+  in-progress work in this checkout is editing (the Mac app); that file passes when run again by itself (22 passed).
+  New here: 10 tests in test_recording.py, 15 more in test_robot_profile.py (36), 1 in test_uploads.py, and
+  test_library_link.py updated for what an engine now sends. `make smoke` 10 of 10 PASS. Frontend `npm test` 50
+  passed, `tsc` and `eslint` clean. In the browser against a throwaway local database: an uploaded arm with an IMU,
+  a range sensor, a joint sensor and a wrist camera ran a motion check, and its run page showed 87 samples, 9
+  streams and a playable 160 x 120 wrist clip.
+- Not done: physics tries and data replays are not recorded; no depth images; no export to a training format
+  (LeRobot or similar); recordings are not sent to the Library; arms uploaded before the integrator fix are not
+  migrated; only arms run, so no recording exists yet for a wheelchair, drone or legged robot; the robot-kind tests
+  use hand-written models, not real manufacturer models.
+
+## The engine as a Mac app; the site shows a placeholder instead of `git clone` ✅ (2026-11-18; placeholder live as Cloud Run revision nimbotics-00003-4df, commit 2bf9bcf; app local only)
 
 - Site: a build without `NEXT_PUBLIC_ENGINE_INSTALLER=published` (every build so far) no longer shows the source steps
   (`git clone`, `make engine`) anywhere. /engine and the Lab show "The engine download is coming soon" instead, and
@@ -1109,3 +1168,41 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
 - Not done: Developer ID signing and notarization; the app has not been opened on a second Mac or from a quarantined
   download; no auto-update; no login item; the test build used `--worktree`, so it also holds the folder's other
   uncommitted work (robot profiles, recording).
+
+## The robot reader and uploads tested on real manufacturer models ✅ (2026-11-18, branch only, not deployed)
+
+- With the user's go-ahead, `backend/scripts/fetch_test_models.sh` fetched every robot folder of the pinned MuJoCo
+  Menagerie commit (69 folders, 2.3 GB) into `backend/.model_zoo/` (ignored by git and Docker, never read by the
+  app, no `.py` files checked out). `tests/test_model_zoo.py` pins what each robot is and skips without the folder.
+- The reader was run on all 215 model files that load. No crash; slowest read 40 ms. It misread five kinds of robot,
+  each now fixed with a small fixture in `tests/test_robot_profile_shapes.py` (D124): a wheeled humanoid lost its arms
+  (RB-Y1), a humanoid with hands lost its arms (Unitree G1), a human model and a planar walker read as driving bases,
+  an omni robot's rollers were taken for its wheels (Robot Soccer Kit), and wheels driven through a tendon read as
+  undriven (Stretch 2).
+- Every folder was then zipped whole and sent through `POST /api/robots/upload`. That found a simulation bug: arms
+  whose model cancels gravity itself (`gravcomp`: Flexiv Rizon 4, AgileX Piper, I2RT YAM) were compensated a second
+  time by the servo command, pushed up by their own weight, and refused for moving 10 to 18 mm while holding still.
+  The servo now feeds forward only what the model does not cancel; those arms hold within 0.5 mm with the maker's
+  own servos. No catalog arm uses `gravcomp`, so catalog runs are unchanged.
+- Two upload bugs from the same sweep are fixed: a URDF in the folder was chosen over the MuJoCo scene, and a part
+  attached from another file lost its meshes when the scene was written out. A refusal for several top-level models
+  now names them. Result then: 34 of 69 folders stored as they are (30 before); 19 asked which limb is the arm; 8
+  hold several top-level scenes; 5 are over the size limits; 3 are refused for other stated reasons
+  (docs/KNOWN_LIMITATIONS.md).
+- At the user's call, a legged robot whose candidate limbs are all legs it stands on is no longer asked which limb
+  is the arm: it is stored as a model (`fleet.upload_robot`, `robot_profile.stands_on_all`). The refusal keeps the
+  no-arm wording, so the upload form stores it with no frontend change. Now 44 of 69 are stored and 9 are asked
+  (two-armed robots, humanoids with arms, Stretch 2). Naming a leg as `tool` still runs it as an arm (checked).
+- A code review of these changes found one performance problem (the wheel finder took 12 s on a 2,000-joint rope
+  model and runs on the simulation worker; it now reads the tree once, 0.6 s including the compile) and four
+  misreads (a short arm beside a head was dropped, a motor-driven gantry read as a free body, toe-in read as omni,
+  a same-named mesh in two folders was not found); all fixed, each with a test that failed first.
+- Checked: `make test` 977 passed, 1 skipped (one earlier run had a timeout in `test_transfer.py`, which passes
+  alone in 3 s and passed in the two full runs since); `make smoke` 10 of 10 PASS; frontend `npm test` 51 passed,
+  `tsc` and `eslint` clean. New: test_model_zoo.py, test_model_zoo_upload.py, test_robot_profile_shapes.py,
+  test_gravity_compensation.py, test_upload_layouts.py. The first reader fixes were written after their tests but
+  the tests were not run red first; the misreads they cover were seen on the real models beforehand.
+- Not done: the frontend was not opened in a browser for the new wording (rollers, carried limbs, omni); `make e2e`
+  not re-run; only arms run, so no real quadruped, drone or wheeled base has been simulated moving; the 20 MB and
+  80 MB upload limits are unchanged and are a product call; a humanoid's legs are still offered beside its arms; Menagerie has no tracked, snake, underwater or soft robot.
+

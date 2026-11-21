@@ -13,7 +13,7 @@ import os
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 import httpx
@@ -279,11 +279,21 @@ def apply_pull(registry: Registry, plan: PullPlan, url: str, robots_added: list[
 
 
 # ---------------------------------------------------------------- sharing
+def for_library(run: RunRecord) -> RunRecord:
+    """The run as the Library gets it: only links to files it takes (pictures and video).
+
+    A run's recording (services/recording.py) keeps its numbers and manifest on the engine; the summary in the
+    run's results and the camera clips still go.
+    """
+    kept = {name: link for name, link in run.artifacts.items() if PurePosixPath(link).suffix.lower() in FILE_CHECKS}
+    return run.model_copy(update={"artifacts": kept})
+
+
 def make_bundle(run: RunRecord, capsule: ExperienceCapsule, artifact_dir: Path) -> bytes:
     """The zip services/imports.py takes. Owner ids never leave: they are excluded from the records' JSON."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
-        manifest = {"run": run.model_dump(mode="json", exclude={"mine"}),
+        manifest = {"run": for_library(run).model_dump(mode="json", exclude={"mine"}),
                     "capsule": capsule.model_dump(mode="json", exclude={"mine"})}
         archive.writestr(MANIFEST, json.dumps(manifest))
         folder = artifact_dir / "runs" / run.run_id

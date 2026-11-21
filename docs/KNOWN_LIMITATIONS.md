@@ -45,3 +45,34 @@
 - Billing has been tested against a fake Stripe only: no real Checkout, webhook or Customer Portal session yet.
 - The verifier re-runs a skill in the same simulator that produced it; agreement shows the claim reproduces, not that it
   holds on a physical robot.
+
+## Robots other than arms
+
+- Any robot can be uploaded and is described (kind, base, wheels, motors, sensors), but only an arm of 3 to 10 joints can
+  run tasks. A wheelchair or wheeled base is stored as a model: there is no navigation planner or driving controller yet.
+- The kind and the drive layout are inferred from the model's parts and can be wrong for unusual designs; the reasons
+  are stored with them. Known cases: a free-floating hand whose fingers point down reads as legged, a swimming robot
+  with thrusters reads as aerial, and tracked vehicles read as other. Wheels with no shape in the model are recognised by name only and have no radius.
+- The reader is tested on all 69 robot folders of MuJoCo Menagerie at the pinned commit (`tests/test_model_zoo.py`,
+  after `backend/scripts/fetch_test_models.sh`). What it still gets wrong there: an arm of two joints reads as other
+  (a limb needs three); a passive soft foot reads as several limbs; a hand-held gripper whose model moves it on six
+  motor-driven axes reads as a six-joint arm; a mecanum base whose model has plain wheels reads as "three or more
+  driven wheels", not omni; a leg that ends in a wheel is taken for suspension and not listed as a limb. Menagerie
+  has no tracked, snake, underwater or soft robot, so those shapes are untested on real models.
+- Uploading those 69 folders zipped as they are: 44 are stored, 9 ask which limb is the arm (two-armed robots and
+  humanoids with arms; a humanoid's legs are still offered beside its arms), 8 are refused for holding several
+  top-level scenes (a left and a right hand; keep one), 5 are over the 20 MB zipped or 80 MB unpacked limit, and 3
+  are refused for a MuJoCo plugin, a `..` in a mesh path, or a tool body with no name.
+- A legged robot whose candidate limbs all reach the ground at its home pose is stored as a model without asking
+  which limb is the arm. That is judged from the home pose only: a robot posed with a leg in the air is still asked,
+  and a free-floating hand read as legged is stored instead of asked. Naming the limb (`tool`) overrides it.
+- A mobile manipulator whose base drives on its own joints (x, y, turn) runs with those joints and its arm's as one
+  chain; its profile lists the base and the arm apart.
+- A URDF's base link loads fixed to the world in MuJoCo, so a URDF wheeled base cannot drive in simulation as uploaded.
+- Sensors listed from a URDF's Gazebo tags are declared, not simulated, so they are never in a recording.
+- Recordings exist only for what runs today: an arm's motion check and the final execution of a discover or transfer
+  run. Physics tries and data replays are not recorded, there are no depth images, and there is no export to a
+  training format yet. A recording is simulation data, labelled as such.
+- A recording's numbers stay on the engine that made them; a shared run carries only the summary and camera clips.
+- An arm uploaded before 2026-11-18 that got Nimbotics servos still uses the Euler integrator and can go unstable
+  when it moves from a pose with little inertia. Upload it again to get the fix.

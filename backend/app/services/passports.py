@@ -17,6 +17,8 @@ from app.models.robot import (
     RobotPassport,
     WorkspaceEstimate,
 )
+from app.models.robot_profile import RobotProfile
+from app.services import robot_profile
 from app.services.kinematics import make_seeds, solve_ik
 from app.services.model_hash import model_dir_hash  # noqa: F401 - everyone else imports it from here
 from app.services.robot_adapter import RobotAdapter
@@ -99,8 +101,14 @@ def _limit(r: tuple[float, float]) -> tuple[float, float] | None:
     return r if np.isfinite(r).all() else None
 
 
-def build_passport(decl: RobotDecl, adapter: RobotAdapter, seed: int = 0) -> RobotPassport:
+def build_passport(decl: RobotDecl, adapter: RobotAdapter, seed: int = 0,
+                   profile: RobotProfile | None = None) -> RobotPassport:
+    """profile: the whole robot as it was uploaded. Without one it is read from the model the arm runs in: the
+    catalog's own, or an upload's prepared copy (whose held-still parts are gone, which the profile then says)."""
     t0 = time.perf_counter()
+    if profile is None:
+        profile = robot_profile.describe(
+            adapter.model, read_from="original_model" if decl.source == "menagerie" else "prepared_model")
     model = adapter.model
     data = adapter.new_data()
     workspace, pts = sample_workspace(adapter, seed)
@@ -153,6 +161,7 @@ def build_passport(decl: RobotDecl, adapter: RobotAdapter, seed: int = 0) -> Rob
         ],
         simulation_assumptions=_assumptions(model),
         calibration_status="uncalibrated: simulation model only, no real-robot data",
+        profile=profile,
         field_provenance=_field_provenance(ee.exists_in_model),
         created_at=datetime.now(UTC),
         compute_seconds=time.perf_counter() - t0,
@@ -175,7 +184,8 @@ def _assumptions(model: mujoco.MjModel) -> list[str]:
         f"MuJoCo {mujoco.__version__}, timestep {model.opt.timestep}s, "
         f"integrator {mujoco.mjtIntegrator(model.opt.integrator).name}",
         "Arm driven through the model's own position servos; setpoints offset by "
-        "MuJoCo qfrc_bias / kp (gravity + Coriolis feed-forward)",
+        "MuJoCo (qfrc_bias - qfrc_gravcomp) / kp (feed-forward for the gravity and Coriolis terms the model does "
+        "not cancel itself)",
         f"Joint-space interpolation capped at {MAX_JOINT_SPEED_RAD_S} rad/s per joint",
         f"Reach success requires endpoint error < {REACH_TOLERANCE_M} m, zero robot contacts "
         "with obstacles/floor/self, and no joint-limit violations",
@@ -198,6 +208,7 @@ def _field_provenance(ee_in_model: bool) -> dict[str, str]:
         "home_qpos": "model",
         "workspace": "measured",
         "capabilities": "measured",
+        "profile": "model",
     }
 
 

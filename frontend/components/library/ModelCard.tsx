@@ -1,7 +1,9 @@
 "use client";
 
 import { useApiUrl } from "@/lib/backend";
+import { profileHeadline } from "@/lib/profileWords";
 import type { StoredModel } from "@/lib/types";
+import { ProfileSummary } from "../robots/ProfileSummary";
 import { Disclosure } from "../ui";
 import { PrivateBadge, SharedBy, VisibilityControl } from "./Visibility";
 
@@ -11,7 +13,8 @@ interface ModelCardProps {
   onShared: () => void;
 }
 
-/** An upload kept as a model only: its picture and what was read from it. It has no robot page because it cannot run. */
+/** An upload kept as a model only: its picture, its profile (kind, wheels, sensors) and what was read from it. It has
+ * no robot page because it cannot run. */
 export function ModelCard({ model, onShared }: ModelCardProps) {
   const apiUrl = useApiUrl();
   return (
@@ -24,9 +27,14 @@ export function ModelCard({ model, onShared }: ModelCardProps) {
           {model.visibility === "private" && <PrivateBadge />}
         </div>
         <p className="text-xs text-ink-3" title="Stored and shown, but it cannot run tasks: no arm was chosen for it.">
-          Model only · {model.joints} joints · {model.bodies} parts
+          {model.profile ? profileHeadline(model.profile) : `Model only · ${model.joints} joints · ${model.bodies} parts`}
         </p>
         <SharedBy by={model.published_by} at={model.published_at} mine={model.mine} className="block" />
+        {model.profile && (
+          <Disclosure summary="What it is and carries" hint="base, wheels, sensors">
+            <ProfileSummary profile={model.profile} />
+          </Disclosure>
+        )}
         <Disclosure summary="What was read from it" hint={model.uploaded_by ?? undefined}>
           <ul className="list-disc space-y-0.5 pl-5 text-xs text-ink-2">{model.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </Disclosure>

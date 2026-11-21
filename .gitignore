@@ -41,3 +41,6 @@ backend/app/data/uploads/
 
 # demo video intermediates (rebuilt by demo_video/build.py)
 demo_video/build/
+
+# real robot models for the reader tests (backend/scripts/fetch_test_models.sh)
+backend/.model_zoo/

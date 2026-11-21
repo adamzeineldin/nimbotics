@@ -21,6 +21,7 @@ from app.models.skill import CandidateSummary, ExperienceCapsule, Placement, Tas
 from app.services.capsules import compact_outcomes
 from app.services.jobs import RunContext
 from app.services.kinematics import make_seeds
+from app.services.recording import EpisodeRecorder, observer_clip, record_outcome
 from app.services.render import CameraView, FrameRecorder
 from app.services.robot_adapter import RobotAdapter
 from app.services.robot_catalog import RobotDecl
@@ -225,11 +226,13 @@ def execute_and_verify(
     )
     out_dir = ARTIFACT_DIR / "runs" / ctx.run_id
     live = ctx.live(f"Recording the chosen route: {winner.candidate_id}")
-    with FrameRecorder(render_adapter.model, task_view(setup.placement), on_frame=live) as rec:
+    with FrameRecorder(render_adapter.model, task_view(setup.placement), on_frame=live) as rec, \
+            EpisodeRecorder(render_adapter, out_dir) as episode:
         res, phys = physics_rollout(render_adapter, setup.q_start, joint_path, setup.target_base,
-                                    frame_hook=rec.capture)
+                                    frame_hook=rec.capture, sample_hook=episode.sample)
         video = rec.save_mp4(out_dir / "execution.mp4")
         poster = rec.save_png(rec.frames[-1], out_dir / "final.png")
+        observer = observer_clip(artifact_url(video), rec.frames)
 
     ctx.event("verifying", "Checking endpoint error, contacts, joint limits; comparing to rollout")
     rollout_err = winner.physics["endpoint_error_m"]
@@ -237,6 +240,8 @@ def execute_and_verify(
     success = all(checks.values())
     capsule = make_capsule(res, phys) if success else None
     failed = [k for k, v in checks.items() if not v]
+    # The episode is kept whether or not the checks passed; its manifest carries the verdict.
+    recorded, recorded_files = record_outcome(episode, ctx.run_id, success, observer)
     extra = after_verify(list(joint_path)) if success and after_verify is not None else {}
     return ctx.finish(
         success,
@@ -250,8 +255,8 @@ def execute_and_verify(
                  "joint_path_dof": len(joint_path[0]),
                  "ee_trace_base": [list(p) for p in res.ee_trace],
                  "capsule_draft": capsule.model_dump(mode="json") if capsule else None,
-                 "published": False, **extra},
-        artifacts={"video": artifact_url(video), "poster": artifact_url(poster)},
+                 "published": False, **recorded, **extra},
+        artifacts={"video": artifact_url(video), "poster": artifact_url(poster), **recorded_files},
     )
 
 

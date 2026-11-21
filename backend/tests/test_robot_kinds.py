@@ -143,8 +143,11 @@ def test_a_mount_facing_sideways_turns_the_task_and_its_boxes(tmp_path):
 
 
 def test_a_quadruped_is_kept_as_a_model_only(client):
-    asked = _upload(client, "Dog", QUADRUPED)
-    assert asked.status_code == 409 and len(asked.json()["detail"]["options"]) == 4  # four legs could be "arms"
+    """Its four limbs are the legs it stands on, so nobody is asked which one is the arm."""
+    refused = _upload(client, "Dog", QUADRUPED)
+    assert refused.status_code == 422, refused.text
+    detail = refused.json()["detail"]
+    assert detail.startswith("No arm of 3 to 10 joints") and "leg" in detail and "model only" in detail
 
     r = _upload(client, "Dog", QUADRUPED, mode="model_only")
     assert r.status_code == 201, r.text
