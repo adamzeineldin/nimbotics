@@ -1,7 +1,7 @@
 # nimbotics.net -> Cloud Run (worker.js, DECISIONS.md D120). From this folder:
 #   printf '%s' "$SECRET" | wrangler secret put ORIGIN_SECRET   (the Cloud Run service's NIMBOTICS_ORIGIN_SECRET)
 #   wrangler deploy
-# Back to the old server: `wrangler delete` (or remove the route in the dashboard); the tunnel DNS records still work.
+# The Hetzner server behind the old tunnel was deleted on 2026-11-18: without this Worker nimbotics.net has no site.
 name = "nimbotics-front"
 main = "worker.js"
 compatibility_date = "2025-09-01"

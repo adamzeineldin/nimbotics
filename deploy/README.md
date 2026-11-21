@@ -70,8 +70,8 @@ account and subscription. A shared run's files are in R2 before the share is ans
    ```
 
    Set `ORIGIN_URL` in `wrangler.toml` to the service address first. The route `nimbotics.net/*` takes over at once,
-   in front of whatever the DNS record points at, so there is no gap; `wrangler delete` hands the site straight back
-   to the tunnel. The free plan allows 100,000 Worker requests a day (every file a page loads counts).
+   in front of whatever the DNS record points at, so there is no gap. Without the Worker, nimbotics.net has no site:
+   the old server behind the tunnel records was deleted on 2026-11-18. The free plan allows 100,000 Worker requests a day (every file a page loads counts).
 5. **Check**, then retire the server:
 
    ```bash
@@ -82,7 +82,7 @@ account and subscription. A shared run's files are in R2 before the share is ans
    the /engine page's Nimbotics Cloud card and an engine's Library pull all work. Stop the old server's containers
    with `ssh root@<server-ip> 'docker rm -f nimbotics nimbotics-tunnel'` (`vps.sh start` there brings them back) and
    delete it in the Hetzner console once the site has run well for a few days. The tunnel DNS records can stay: the
-   Worker answers before them. To go back before then, `wrangler delete` and start the containers again.
+   Worker answers before them. (Done 2026-11-18: the Hetzner server and its IPs are deleted.)
 
 Later deploys build the last commit and keep the service's settings:
 
