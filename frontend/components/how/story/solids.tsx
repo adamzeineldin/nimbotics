@@ -7,7 +7,7 @@ import { add, basis, hull, lambert, mix, mul, sub, unit } from "./shade";
 export interface Material { lo: string; mid: string; hi: string; cap: string; ring: string }
 
 export const MATERIALS = {
-  metal: { lo: "#59606a", mid: "#c4c9cf", hi: "#f7f8f9", cap: "#e6e9ec", ring: "#d65a31" },
+  metal: { lo: "#59606a", mid: "#c4c9cf", hi: "#f7f8f9", cap: "#e6e9ec", ring: "#9dbcf2" },
   accent: { lo: "#7a2c12", mid: "#e2602f", hi: "#ffb18c", cap: "#ef7447", ring: "#3a3f45" },
   dark: { lo: "#15181b", mid: "#3a4047", hi: "#7d868f", cap: "#4b535b", ring: "#9aa2aa" },
 } satisfies Record<string, Material>;

@@ -91,7 +91,7 @@ export function readPalette(): Palette {
   const get = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const dark = document.documentElement.dataset.theme === "dark";
   return {
-    ink: get("--ink", "#17191b"), accent: get("--accent", "#d65a31"),
+    ink: get("--ink", "#e8ecf4"), accent: get("--accent", "#9dbcf2"),
     line: dark ? "#2a2d30" : "#dcdcd8", box: dark ? "#4a4e52" : "#cfccc4",
   };
 }
