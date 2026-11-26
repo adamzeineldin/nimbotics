@@ -14,7 +14,7 @@ export function PageHeader({ eyebrow, title, guide, actions, children }: {
           <h1 className="text-[28px] font-normal tracking-[-0.02em]">{title}</h1>
           <p className="mt-1 max-w-3xl text-sm text-ink-2">
             {children}
-            {guide && <> <Link href={`/#${guide}`} className="whitespace-nowrap text-accent hover:underline">How this works →</Link></>}
+            {guide && <> <Link href={`/how-it-works#${guide}`} className="whitespace-nowrap text-accent hover:underline">How this works →</Link></>}
           </p>
         </div>
         {actions}

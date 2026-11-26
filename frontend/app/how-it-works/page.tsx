@@ -1,11 +1,8 @@
-"use client";
+import { HowItWorks } from "@/components/how/HowItWorks";
 
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+export const metadata = { title: "How it works · Nimbotics" };
 
-/** How it works moved onto the home page; keep old links working. */
+/** The story and the questions have their own page; the home page shows the pitch instead (D126). */
 export default function Page() {
-  const router = useRouter();
-  useEffect(() => router.replace("/#how-it-works"), [router]);
-  return null;
+  return <HowItWorks />;
 }

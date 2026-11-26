@@ -1,42 +1,26 @@
 @import "tailwindcss";
 
-/* Shared handoff palette. Light is the default; the shell persists explicit choices. */
-:root {
-  color-scheme: light;
-  --bg: #f6f6f4;
-  --panel: #fbfbfa;
-  --panel-2: #f0f0ed;
-  --line: rgba(0,0,0,.08);
-  --line-strong: rgba(0,0,0,.18);
-  --ink: #17191b;
-  --ink-2: #4f5357;
-  --ink-3: #6b6f73;
-  --faint: #9a9ea2;
-  --accent: #d65a31;
+/* One look: dark navy with a pale blue accent (D126). The data-theme block repeats it, so nothing that
+   sets the attribute can bring back another palette. */
+:root, html[data-theme="dark"], html[data-theme="light"] {
+  color-scheme: dark;
+  --bg: #0e1524;
+  --panel: #121b2e;
+  --panel-2: #17223a;
+  --line: rgba(157,188,242,.13);
+  --line-strong: rgba(157,188,242,.3);
+  --ink: #e8ecf4;
+  --ink-2: #b7c2d6;
+  --ink-3: #9aa7bd;
+  --faint: #7d8ba6;
+  --accent: #9dbcf2;
   --accent-dim: color-mix(in srgb, var(--accent) 35%, transparent);
   --data: var(--accent);
-  --good: #3f8f5f;
-  --warn: #92651b;
-  --bad: #b83d31;
+  --good: #6fbf8e;
+  --warn: #d9b46a;
+  --bad: #f08a7c;
   --mute: var(--ink-3);
   --acc: var(--accent);
-}
-
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0f1112;
-  --panel: #16181a;
-  --panel-2: #1c1f21;
-  --line: rgba(255,255,255,.08);
-  --line-strong: rgba(255,255,255,.2);
-  --ink: #e9e9e5;
-  --ink-2: #b4b7ba;
-  --ink-3: #8c9094;
-  --faint: #63676b;
-  --accent: #e36d43;
-  --good: #5aa877;
-  --warn: #d2aa60;
-  --bad: #ee796a;
 }
 
 @theme inline {
@@ -54,7 +38,7 @@ html[data-theme="dark"] {
   --color-good: var(--good);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
-  --font-sans: var(--font-plex-sans);
+  --font-sans: var(--font-instrument-sans);
   --font-mono: var(--font-plex-mono);
 }
 
@@ -73,22 +57,9 @@ body {
 .eyebrow { font-family: var(--font-plex-mono), monospace; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
 .button-primary, .button-secondary { display: inline-flex; align-items: center; justify-content: center; padding: 12px 21px; font-size: 14px; font-weight: 500; transition: background .15s, border-color .15s; }
 .button-primary { background: var(--ink); color: var(--bg); border: 1px solid var(--ink); }
-.button-primary:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.button-primary:hover { background: #ffffff; border-color: #ffffff; color: var(--bg); }
 .button-secondary { border: 1px solid var(--line-strong); color: var(--ink); }
 .button-secondary:hover { border-color: var(--ink); }
-.landing-hero { position: relative; isolation: isolate; min-height: min(820px, calc(100svh - 88px)); display: flex; align-items: center; margin: -32px -16px 32px; padding: 64px 16px; overflow: hidden; border-bottom: 1px solid var(--line); }
-.hero-copy { position: relative; z-index: 1; max-width: 540px; pointer-events: none; }
-.hero-copy a { pointer-events: auto; }
-.hero-copy h1 { margin-top: 30px; font-size: clamp(44px, 5vw, 64px); line-height: 1.02; letter-spacing: -.035em; font-weight: 300; }
-.hero-description { margin-top: 30px; font-size: 18px; line-height: 1.55; color: var(--ink-2); }
-.particle-arm { position: absolute; inset: 0 0 0 auto; width: 62%; overflow: hidden; z-index: 0; }
-/* Side padding equals the page gutter, so the hero copy lines up with the logo and the rest of the page. */
-@media (min-width: 768px) { .landing-hero { margin-left: -32px; margin-right: -32px; padding: 64px 32px; } }
-@media (max-width: 800px) {
-  .landing-hero { padding-top: 40px; padding-bottom: 36px; min-height: auto; }
-  .hero-copy { max-width: 100%; }
-  .particle-arm { width: 100%; opacity: .32; }
-}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; } }
 
 .segmented { display: flex; flex-wrap: wrap; border: 1px solid var(--line-strong); font-size: 12px; }
@@ -102,15 +73,12 @@ input, select { accent-color: var(--accent); }
 .metric-grid { gap: 1px; background: var(--line); border: 1px solid var(--line); }
 .metric-grid > * { background: var(--panel); padding: 14px; }
 @media (max-width: 480px) {
-  .hero-copy h1 { font-size: 44px; }
-  .hero-description { font-size: 16px; }
   .metric-grid > * { padding: 10px; }
 }
 
 /* ---- Soft surfaces and motion for the console pages (main[data-soft]); the landing page keeps its own look. */
 :root { interpolate-size: allow-keywords; --ease-out: cubic-bezier(.2, .8, .2, 1); --radius: 18px; --radius-sm: 12px;
-  --shadow-soft: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px -18px rgba(0,0,0,.16); }
-html[data-theme="dark"] { --shadow-soft: 0 1px 2px rgba(0,0,0,.3), 0 14px 36px -18px rgba(0,0,0,.6); }
+  --shadow-soft: 0 1px 2px rgba(0,0,0,.3), 0 14px 36px -18px rgba(0,0,0,.6); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -158,8 +126,7 @@ details.faq[open]::details-content { block-size: auto; }
 .menu-pop { animation: rise .2s var(--ease-out) both; }
 
 /* ---- Header: logo on its own, nav in a recessed neumorphic track, raised controls. */
-:root { --neu-hi: rgba(255,255,255,.95); --neu-lo: rgba(40,36,30,.13); }
-html[data-theme="dark"] { --neu-hi: rgba(255,255,255,.05); --neu-lo: rgba(0,0,0,.55); }
+:root { --neu-hi: rgba(157,188,242,.07); --neu-lo: rgba(0,0,0,.5); }
 .site-header { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px) saturate(1.2); }
 .neu-track { padding: 5px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line);
   box-shadow: inset 3px 3px 7px var(--neu-lo), inset -3px -3px 7px var(--neu-hi); }
@@ -173,3 +140,21 @@ html[data-theme="dark"] { --neu-hi: rgba(255,255,255,.05); --neu-lo: rgba(0,0,0,
 .neu-button:active, .neu-button[aria-expanded="true"] { transform: none;
   box-shadow: inset 3px 3px 7px var(--neu-lo), inset -3px -3px 7px var(--neu-hi); }
 @media (prefers-reduced-motion: reduce) { .neu-thumb, .neu-button { transition: none; } }
+
+/* ---- Home page (D126): a grid of squares that forms one robot, flashes, and re-forms as the next. */
+.morph-part { opacity: 0; animation: morph-part 12.8s linear infinite; }
+.morph-bright { --c: var(--accent); fill: var(--accent); }
+.morph-dim { --c: #4a6396; fill: #4a6396; }
+.morph-label { opacity: 0; animation: morph-label 12.8s linear infinite; fill: var(--ink-2); font-size: 15px; font-weight: 500; text-anchor: middle; }
+.morph-sparkle { fill: #3a4d75; opacity: .12; animation: morph-twinkle 5s ease-in-out infinite; }
+@keyframes morph-part { 0% { opacity: 0; } .75% { opacity: 1; fill: #fff; } 1.75% { opacity: .15; } 2.75% { opacity: 1; fill: #fff; }
+  5% { opacity: 1; fill: var(--c); } 21.5% { opacity: 1; fill: var(--c); } 22.5% { opacity: .2; } 23.5% { opacity: 1; fill: #fff; }
+  25%, 100% { opacity: 0; } }
+@keyframes morph-label { 0% { opacity: 0; } 3.75% { opacity: 1; } 22% { opacity: 1; } 25%, 100% { opacity: 0; } }
+@keyframes morph-twinkle { 0%, 100% { opacity: .08; } 50% { opacity: .85; } }
+/* Less motion asked for: hold the first robot still. This must follow the global rule above, which only shortens animations. */
+@media (prefers-reduced-motion: reduce) {
+  .morph-part, .morph-label, .morph-sparkle { animation: none !important; }
+  .morph-first { opacity: 1; }
+}
+.home-dots { background-image: radial-gradient(#27344f 1.5px, transparent 1.6px); background-size: 24px 24px; }

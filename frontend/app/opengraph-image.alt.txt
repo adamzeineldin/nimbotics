@@ -1,1 +1,1 @@
-Nimbotics: One robot learns it. Every robot remembers. A robot arm drawn in points of light.
+Nimbotics: One robot learns it. Every robot keeps it. A robot arm drawn as a grid of pale blue squares.

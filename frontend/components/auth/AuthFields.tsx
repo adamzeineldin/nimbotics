@@ -53,9 +53,9 @@ export function PasswordField({ id, label, hint, ...input }: Omit<FieldProps, "t
 export function ContinueButton({ busy, label = "Continue", disabled }: { busy: boolean; label?: string; disabled?: boolean }) {
   return (
     <button type="submit" disabled={busy || disabled}
-      className="flex h-12 w-full items-center justify-center gap-3 rounded-full bg-gradient-to-b from-[#1f2125] to-black text-[15px] font-medium text-white shadow-[0_10px_24px_-12px_rgba(0,0,0,.7)] ring-1 ring-black/60 transition-[transform,opacity] duration-200 hover:-translate-y-px disabled:translate-y-0 disabled:opacity-60">
+      className="flex h-12 w-full items-center justify-center gap-3 rounded-full bg-ink text-[15px] font-medium text-bg transition-[transform,opacity] duration-200 hover:-translate-y-px disabled:translate-y-0 disabled:opacity-60">
       {busy ? "One moment…" : label}
-      {!busy && <svg viewBox="0 0 10 10" className="size-2.5 text-white/70" fill="currentColor" aria-hidden="true"><path d="M2 1l6 4-6 4z" /></svg>}
+      {!busy && <svg viewBox="0 0 10 10" className="size-2.5 text-bg/70" fill="currentColor" aria-hidden="true"><path d="M2 1l6 4-6 4z" /></svg>}
     </button>
   );
 }

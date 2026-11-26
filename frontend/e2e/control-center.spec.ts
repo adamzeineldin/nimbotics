@@ -10,10 +10,18 @@ const decision = (page: Page) => page.getByRole("region", { name: "What the libr
 // One shared, fresh backend: the story builds up across tests in order.
 test.describe.configure({ mode: "serial" });
 
-test("home shows the hero and, below it, how it works", async ({ page }) => {
+test("home shows the pitch, what the app does with a task, and the effect graph", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("One robot learns it.");
-  await expect(page.getByRole("region", { name: "How it works" }).getByRole("list", { name: "The idea" })).toBeAttached();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("One robot learns it. Every robot keeps it.");
+  await expect(page.getByRole("img", { name: /A grid of squares forms one robot/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Learn" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Record" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("Every run leaves a recording");
+  await page.getByRole("tab", { name: "Record" }).press("ArrowUp");
+  await expect(page.getByRole("tabpanel")).toContainText("Learn a task no robot knows");
+  await expect(page.getByRole("img", { name: /A schematic graph/ })).toBeVisible();
+  await expect(page.getByText("A drawing of the idea, not measured results.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Get the app" }).first()).toHaveAttribute("href", "/engine");
   await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Library", "Lab", "Blog"]);
 });
 
@@ -123,9 +131,9 @@ test("glossary hints explain jargon in place", async ({ page }) => {
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
 
-test("how it works sits on the home page: a four-beat story, plain questions and a way to try it", async ({ page }) => {
+test("how it works is a page of its own: a four-beat story, plain questions and a way to try it", async ({ page }) => {
   await page.goto("/how-it-works");
-  await expect(page).toHaveURL(/\/#how-it-works$/);
+  await expect(page).toHaveURL(/\/how-it-works$/);
   await expect(page.getByRole("list", { name: "The idea" }).getByRole("listitem")).toHaveCount(4);
   const questions = page.getByRole("region", { name: "Questions" });
   await expect(questions.locator("summary")).toHaveCount(7);
