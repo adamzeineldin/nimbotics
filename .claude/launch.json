@@ -2,6 +2,34 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "backend-library",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "NIMBOTICS_MODE=library",
+        "backend/.venv/bin/uvicorn",
+        "app.main:app",
+        "--app-dir",
+        "backend",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "engine",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "NIMBOTICS_MENAGERIE_DIR=/Users/adamzeineldin/Documents/Github_Projects/nimbotics/backend/app/data/menagerie",
+        "PYTHONPATH=backend",
+        "backend/.venv/bin/python",
+        "-m",
+        "app.engine_cli"
+      ],
+      "port": 17860
+    },
+    {
       "name": "frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

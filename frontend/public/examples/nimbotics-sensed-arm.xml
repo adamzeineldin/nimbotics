@@ -1,0 +1,56 @@
+<!-- An example six-joint arm with onboard sensors and a wrist camera, for trying Nimbotics robot upload.
+     Carries a wrist RGB camera, wrist IMU (accelerometer + gyro), wrist force/torque sensor, rangefinder,
+     and joint position encoders. Nimbotics adds position servos and a home pose automatically. -->
+<mujoco model="sensed capsule arm">
+  <compiler angle="degree"/>
+  <default>
+    <joint damping="0.5" armature="0.01"/>
+    <geom rgba="0.82 0.84 0.88 1" density="800"/>
+  </default>
+  <worldbody>
+    <body name="base">
+      <geom type="cylinder" size="0.07 0.025" pos="0 0 0.025" rgba="0.25 0.27 0.3 1"/>
+      <body name="shoulder" pos="0 0 0.05">
+        <joint name="base_yaw" type="hinge" axis="0 0 1" range="-170 170"/>
+        <geom type="capsule" fromto="0 0 0.05 0 0 0.12" size="0.045"/>
+        <body name="upper_arm" pos="0 0 0.12">
+          <joint name="shoulder_pitch" type="hinge" axis="0 1 0" range="-110 110"/>
+          <geom type="capsule" fromto="0 0 0.0 0 0 0.30" size="0.04" rgba="0.45 0.62 0.90 1"/>
+          <body name="forearm" pos="0 0 0.30">
+            <joint name="elbow_pitch" type="hinge" axis="0 1 0" range="-150 150"/>
+            <geom type="capsule" fromto="0 0 0 0 0 0.28" size="0.035"/>
+            <body name="wrist_1" pos="0 0 0.28">
+              <joint name="wrist_roll" type="hinge" axis="0 0 1" range="-170 170"/>
+              <geom type="capsule" fromto="0 0 0 0 0 0.06" size="0.03" rgba="0.45 0.62 0.90 1"/>
+              <body name="wrist_2" pos="0 0 0.06">
+                <joint name="wrist_pitch" type="hinge" axis="0 1 0" range="-120 120"/>
+                <geom type="capsule" fromto="0 0 0 0 0 0.05" size="0.028"/>
+                <body name="flange" pos="0 0 0.05">
+                  <joint name="flange_roll" type="hinge" axis="0 0 1" range="-170 170"/>
+                  <geom type="cylinder" size="0.03 0.008" pos="0 0 0.008" rgba="0.25 0.27 0.3 1"/>
+                  <site name="wrist_ft" pos="0 0 0.012" size="0.005"/>
+                  <site name="wrist_imu" pos="0 0 0.016" size="0.005"/>
+                  <site name="wrist_range" pos="0 0 0.018" zaxis="0 0 1" size="0.004"/>
+                  <camera name="wrist_cam" pos="0.025 0 0.02" zaxis="0 0 -1" resolution="320 240" fovy="65"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <sensor>
+    <accelerometer name="wrist_acc" site="wrist_imu"/>
+    <gyro name="wrist_gyro" site="wrist_imu"/>
+    <force name="wrist_force" site="wrist_ft"/>
+    <torque name="wrist_torque" site="wrist_ft"/>
+    <rangefinder name="wrist_dist" site="wrist_range"/>
+    <jointpos name="enc_base_yaw" joint="base_yaw"/>
+    <jointpos name="enc_shoulder_pitch" joint="shoulder_pitch"/>
+    <jointpos name="enc_elbow_pitch" joint="elbow_pitch"/>
+    <jointpos name="enc_wrist_roll" joint="wrist_roll"/>
+    <jointpos name="enc_wrist_pitch" joint="wrist_pitch"/>
+    <jointpos name="enc_flange_roll" joint="flange_roll"/>
+  </sensor>
+</mujoco>

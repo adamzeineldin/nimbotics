@@ -13,12 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
-from sqlalchemy import JSON, DateTime, String, Text, create_engine, inspect, or_, select, text
+from sqlalchemy import JSON, DateTime, String, Text, create_engine, delete, inspect, or_, select, text
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.models.blog import BlogPost
-from app.models.link import ApiToken
+from app.models.link import ApiToken, Pairing
 from app.models.library import LibraryReport
 from app.models.robot import RobotPassport
 from app.models.run import RunEvent, RunRecord
@@ -146,6 +146,17 @@ class ApiTokenRow(Base):
     name: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PairingRow(Base):
+    """An engine waiting to be connected to an account through the person's browser (DECISIONS.md D125)."""
+
+    __tablename__ = "pairings"
+    pairing_id: Mapped[str] = mapped_column(String, primary_key=True)
+    challenge: Mapped[str] = mapped_column(String)
+    code: Mapped[str] = mapped_column(String)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    user_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class BlogPostRow(Base):
@@ -575,6 +586,34 @@ class Registry:
             s.delete(row)
         return True
 
+    # ---------------------------------------------------------------- pairings (D125)
+    def add_pairing(self, pairing: Pairing) -> None:
+        """Stores a new pairing and drops the ones whose time has passed."""
+        with self._tx() as s:
+            s.execute(delete(PairingRow).where(PairingRow.expires_at <= utcnow()))
+            s.add(PairingRow(pairing_id=pairing.pairing_id, challenge=pairing.challenge, code=pairing.code,
+                             expires_at=pairing.expires_at, user_id=pairing.user_id))
+
+    def get_pairing(self, pairing_id: str) -> Pairing | None:
+        with self._session() as s:
+            row = s.get(PairingRow, pairing_id)
+            return Pairing(pairing_id=row.pairing_id, challenge=row.challenge, code=row.code,
+                           expires_at=_aware(row.expires_at), user_id=row.user_id) if row else None
+
+    def approve_pairing(self, pairing_id: str, user_id: str) -> bool:
+        """False when the pairing is gone or another person approved it first."""
+        with self._tx() as s:
+            row = s.get(PairingRow, pairing_id)
+            if row is None or row.user_id not in (None, user_id):
+                return False
+            row.user_id = user_id
+        return True
+
+    def take_pairing(self, pairing_id: str) -> bool:
+        """Removes the pairing; False when it was already taken, so a token is made for it once only."""
+        with self._tx() as s:
+            return s.execute(delete(PairingRow).where(PairingRow.pairing_id == pairing_id)).rowcount == 1
+
     # ---------------------------------------------------------------- blog
     def save_post(self, post: BlogPost) -> BlogPost:
         with self._tx() as s:
@@ -624,6 +663,11 @@ def _run(row: RunRow) -> RunRecord:
 def _skill(row: SkillRow) -> ExperienceCapsule:
     return ExperienceCapsule.model_validate(row.payload).model_copy(
         update={"owner_id": row.owner_id, "visibility": row.visibility})
+
+
+def _aware(moment: datetime) -> datetime:
+    """SQLite gives times back without a zone; every stored time is UTC."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def utcnow() -> datetime:

@@ -29,7 +29,8 @@ def health(request: Request) -> dict:
         "mode": mode,
         "capabilities": {"simulate": simulates(mode), "render": _render(mode)},
         # Lets the site tell a person their engine is too old for it (D110).
-        "engine": {"version": engine_version(), "api": ENGINE_API},
+        # "lab": this engine serves the Lab's pages itself, as the Mac app's does (D125).
+        "engine": {"version": engine_version(), "api": ENGINE_API, "lab": request.app.state.serves_lab},
         "versions": {
             "python": platform.python_version(),
             "mujoco": mujoco.__version__,

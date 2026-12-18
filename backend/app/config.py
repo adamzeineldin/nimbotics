@@ -48,6 +48,9 @@ URSIM_BRIDGE_URL = os.environ.get("NIMBOTICS_URSIM_BRIDGE_URL") or None
 # Cloud image: static frontend export served by the API process, and a cap on queued simulation jobs (0 = none).
 WEB_DIR = Path(os.environ["NIMBOTICS_WEB_DIR"]) if os.environ.get("NIMBOTICS_WEB_DIR") else None
 MAX_PENDING_JOBS = int(os.environ.get("NIMBOTICS_MAX_PENDING_JOBS") or 0)
+# Engine only: the Lab's pages (the same static export), served by the engine so the Mac app shows the Lab without
+# a website (D125). Set by the app; unset = the engine answers / with its small page and the Lab is elsewhere.
+LAB_DIR = Path(os.environ["NIMBOTICS_LAB_DIR"]) if os.environ.get("NIMBOTICS_LAB_DIR") else None
 
 # Sign-in (OAuth). A provider is offered only when both its id and secret are set. With no provider
 # configured (local dev, tests) runs stay open; with one or more, starting runs needs a signed-in user.

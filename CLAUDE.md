@@ -13,3 +13,6 @@
 - Run `make test` and `make smoke` before reporting progress. Update PROGRESS.md / DECISIONS.md.
 - Next.js 16 differs from older versions: read `frontend/node_modules/next/dist/docs/` before using
   unfamiliar APIs. Client components that read search params sit under `<Suspense>`.
+- Product shape (D125): the Lab lives inside the Mac app (`Nimbotics Engine.app`) with the engine. The hosted
+  site is only the website and the Library database; Library access from the app needs a subscription. "The app"
+  or "the Lab" means the Mac app: never show the website's Lab or `make dev` in a browser as the product.

@@ -154,6 +154,7 @@ def summarize(passport: RobotPassport, access: RobotAccess | None = None, viewer
         fallback_model=passport.fallback_model,
         snapshot_url=snapshot_url(passport.robot_id),
         created_at=passport.created_at,
+        instruments=list(passport.profile.instruments) if passport.profile is not None else [],
     )
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from html import escape
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.engine_version import engine_version
 
@@ -26,6 +26,9 @@ this computer.</p>
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
-def engine_home(request: Request) -> HTMLResponse:
+def engine_home(request: Request) -> Response:
+    # An engine that holds the Lab's pages (the Mac app's, D125) opens on the Lab, not on the site's home page.
+    if request.app.state.serves_lab:
+        return RedirectResponse("/lab")
     lab = escape(f"{request.app.state.site_origin}/lab", quote=True)
     return HTMLResponse(PAGE.format(version=escape(engine_version()), lab=lab))

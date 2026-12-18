@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.robot_profile import RobotProfile
+from app.models.robot_profile import Instrument, RobotProfile
 from app.models.sharing import Visibility
 
 # 1.2: every passport carries a profile of the whole robot (models/robot_profile.py).
@@ -129,6 +129,8 @@ class RobotSummary(_Frozen):
     maker: str = ""
     # Real controller stack this arm's paths can also be sent to (e.g. "ursim"); None = simulation only.
     controller: str | None = None
+    # Sensors and cameras read from the robot's profile (simulated in MuJoCo, or declared in URDF). Empty on older passports.
+    instruments: list[Instrument] = Field(default_factory=list)
     # Uploaded arms can be private to their uploader (models/sharing.py); catalog arms are always public.
     visibility: Visibility = "public"
     mine: bool = False

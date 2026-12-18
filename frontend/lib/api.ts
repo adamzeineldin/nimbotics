@@ -1,5 +1,5 @@
 import type {
-  BlogPost, BlogPostInput, DesignResult, ExecuteOn, ExperienceCapsule, LearningCheck,
+  BlogPost, BlogPostInput, DesignResult, EnginePairing, ExecuteOn, ExperienceCapsule, LearningCheck, PairingView,
   LinkStatus, NewToken, PullResult, ReasoningMode, RedirectLink, ShareResult,
   PublicUser, RobotSummary, RunEvent, RunRecord, ScoutPlan, SharedKind, UploadResult, Visibility, VisibilityPlan,
 } from "./types";
@@ -64,6 +64,30 @@ export async function connectEngine(base: string): Promise<LinkStatus> {
     await revokeToken(made.token_id).catch(() => null);
     throw e;
   }
+}
+
+/** In the app: the engine asks the Library for a pairing the person approves in their browser (D125). */
+export function startPairing(base: string): Promise<EnginePairing> {
+  return apiFetch<EnginePairing>("/api/link/pairing", { method: "POST" }, base);
+}
+
+/** The pairing still waiting on the engine, after the Lab was reloaded. */
+export function waitingPairing(base: string): Promise<EnginePairing> {
+  return apiFetch<EnginePairing>("/api/link/pairing", undefined, base);
+}
+
+/** Asks the engine whether the person has approved yet; `connected` turns true when they have. */
+export function claimPairing(base: string): Promise<LinkStatus> {
+  return apiFetch<LinkStatus>("/api/link/pairing/claim", { method: "POST" }, base);
+}
+
+/** On the Library's site: the pairing a signed-in person was sent to approve. */
+export function getPairing(pairingId: string): Promise<PairingView> {
+  return apiFetch<PairingView>(`/api/pairings/${encodeURIComponent(pairingId)}`);
+}
+
+export function approvePairing(pairingId: string): Promise<null> {
+  return apiFetch<null>(`/api/pairings/${encodeURIComponent(pairingId)}/approve`, { method: "POST" });
 }
 
 /** The engine forgets its token. The token itself is revoked from the /engine page, which holds the visitor's sign-in. */

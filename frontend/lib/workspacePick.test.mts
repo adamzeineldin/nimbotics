@@ -1,7 +1,7 @@
 // Run with `npm test` (node --test; Node strips the types). DECISIONS.md D105.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isLoopbackBase, pickWorkspace, resolveUrl, siteSimulates, type HealthLike } from "./workspacePick.ts";
+import { engineAllowed, isLoopbackBase, pickWorkspace, resolveUrl, siteSimulates, type HealthLike } from "./workspacePick.ts";
 
 const SITE = "https://nimbotics.net";
 const ENGINE = "http://localhost:17860";
@@ -49,4 +49,19 @@ test("a stored link stays on its own address, and anything else joins the backen
   assert.equal(resolveUrl("artifacts/a.mp4", ENGINE), `${ENGINE}/artifacts/a.mp4`);
   assert.equal(resolveUrl(`${SITE}/artifacts/a.mp4`, ENGINE), `${SITE}/artifacts/a.mp4`);
   assert.equal(resolveUrl("javascript:alert(1)", ENGINE), `${ENGINE}/javascript:alert(1)`);
+});
+
+test("the public website never reaches for an engine: the Lab is in the app (D125)", () => {
+  assert.equal(engineAllowed("https://nimbotics.net"), false);
+  assert.equal(engineAllowed("https://www.nimbotics.net"), false);
+  assert.equal(engineAllowed("http://nimbotics.net"), false);
+});
+
+test("the app's own pages, and a developer's local pages, may use the engine", () => {
+  assert.equal(engineAllowed("http://127.0.0.1:17860"), true);
+  assert.equal(engineAllowed("http://localhost:3000"), true);
+});
+
+test("an address that cannot be read may not use the engine", () => {
+  assert.equal(engineAllowed(""), false);
 });

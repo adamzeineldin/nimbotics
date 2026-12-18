@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { PROVIDER_LABEL, useAuth } from "@/lib/auth";
 import { useOnEngine } from "@/lib/backend";
+import { useInApp } from "@/lib/useInApp";
 import type { AuthProvider, PublicUser } from "@/lib/types";
 
 export function ProviderIcon({ provider, large = false }: { provider: AuthProvider; large?: boolean }) {
@@ -32,6 +33,7 @@ function Avatar({ user, size }: { user: PublicUser; size: string }) {
 /** Top-right account control: a sign-in button, or the user's picture and name with a small profile menu. */
 export function UserMenu() {
   const { config, user, signOut, requestSignIn } = useAuth();
+  const inApp = useInApp();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -45,6 +47,8 @@ export function UserMenu() {
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
+  // In the app the account is connected from the Lab, through the browser (D125): no sign-in here.
+  if (inApp) return null;
   // Keep the slot's size while the sign-in setup loads, so the header doesn't jump.
   if (!config) return <span aria-hidden="true" className="h-14 w-36" />;
   if (!user) {

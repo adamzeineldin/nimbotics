@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.api.deps import get_registry, get_worker
 from app.config import ARTIFACT_DIR, LINK_TOKEN_PATH
-from app.models.link import ConnectRequest, LinkStatus, PullResult, ShareRequest, ShareResult
+from app.models.link import ConnectRequest, EnginePairing, LinkStatus, PullResult, ShareRequest, ShareResult
 from app.services import library_link as link
 from app.services.fleet import add_robot, fleet_ids
 from app.services.jobs import SimulationWorker
@@ -35,10 +35,20 @@ def _store() -> TokenStore:
     return TokenStore(LINK_TOKEN_PATH)
 
 
+def _pairing(request: Request) -> link.PendingPairing | None:
+    return getattr(request.app.state, "pairing", None)
+
+
+def _shown(pairing: link.PendingPairing, client: httpx.Client) -> EnginePairing:
+    return EnginePairing(pairing_id=pairing.pairing_id, url=pairing.page(client), code=pairing.code,
+                         expires_at=pairing.expires_at)
+
+
 def _status(request: Request) -> LinkStatus:
     connection = _store().load()
     return LinkStatus(connected=connection is not None, user_name=connection.user_name if connection else None,
-                      library_url=link.library_url(_client(request)))
+                      library_url=link.library_url(_client(request)),
+                      pending=connection is None and _pairing(request) is not None)
 
 
 @router.get("/status", response_model=LinkStatus)
@@ -59,6 +69,45 @@ def set_token(body: ConnectRequest, request: Request) -> LinkStatus:
 def forget_token() -> None:
     """This computer forgets the token; revoking it on the Library is the person's own page (it needs their sign-in)."""
     _store().forget()
+
+
+@router.post("/pairing", response_model=EnginePairing)
+def start_pairing(request: Request) -> EnginePairing:
+    """Ask the Library to connect this engine to an account; the person approves in their browser (D125).
+    One pairing at a time: starting again replaces the one before."""
+    client = _client(request)
+    try:
+        pairing = link.start_pairing(client)
+    except LinkError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    request.app.state.pairing = pairing
+    return _shown(pairing, client)
+
+
+@router.get("/pairing", response_model=EnginePairing)
+def waiting_pairing(request: Request) -> EnginePairing:
+    """The pairing still waiting for approval, for a Lab that was reloaded meanwhile."""
+    pairing = _pairing(request)
+    if pairing is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No connection request is waiting.")
+    return _shown(pairing, _client(request))
+
+
+@router.post("/pairing/claim", response_model=LinkStatus)
+def claim_pairing(request: Request) -> LinkStatus:
+    """The Lab asks this every few seconds while the person approves. The token itself is never returned."""
+    pairing = _pairing(request)
+    if pairing is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No connection request is waiting. Start one first.")
+    try:
+        connection = link.claim_pairing(_store(), _client(request), pairing)
+    except LinkError as exc:
+        if exc.status_code == status.HTTP_410_GONE:
+            request.app.state.pairing = None
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    if connection is not None:
+        request.app.state.pairing = None
+    return _status(request)
 
 
 @router.post("/pull", response_model=PullResult)

@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import math
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -171,6 +172,60 @@ def _camera_instruments(model: mujoco.MjModel) -> list[Instrument]:
 def model_instruments(model: mujoco.MjModel) -> list[Instrument]:
     """Every sensor and camera in the compiled model, grouped."""
     return [*_sensor_instruments(model), *_camera_instruments(model)]
+
+
+PERCEPTION_KINDS = frozenset({"camera", "range"})
+CONTACT_KINDS = frozenset({"force_torque", "contact"})
+
+
+def observation_summary(instruments: Sequence[Instrument]) -> dict:
+    """What an arm can observe on its own during a run, derived solely from its instruments.
+
+    Simulation always records joint state, motor commands, end-effector position and the observer camera. A closed-loop
+    policy running on varying layouts still needs perception (a camera or range sensor); this reports what the model
+    actually carries, without guessing.
+    """
+    simulated = [i for i in instruments if i.simulated]
+    declared_only = [i for i in instruments if not i.simulated]
+    sim_kinds = sorted({i.kind for i in simulated})
+    dec_kinds = sorted({i.kind for i in declared_only})
+    return {
+        "simulated_kinds": sim_kinds,
+        "declared_only_kinds": dec_kinds,
+        "cameras": [i.name for i in simulated if i.kind == "camera"],
+        "sensors": [f"{i.kind}:{i.name}" for i in simulated if i.kind != "camera"],
+        "has_perception": bool(PERCEPTION_KINDS.intersection(sim_kinds)),
+        "has_contact_sensing": bool(CONTACT_KINDS.intersection(sim_kinds)),
+    }
+
+
+def sensor_compatibility(source_instruments: Sequence[Instrument], target_instruments: Sequence[Instrument]) -> dict:
+    """Advisory check comparing source and target onboard sensors for transfer (never blocks simulation)."""
+    src = observation_summary(source_instruments)
+    tgt = observation_summary(target_instruments)
+    src_kinds, tgt_kinds = set(src["simulated_kinds"]), set(tgt["simulated_kinds"])
+    missing = sorted(src_kinds - tgt_kinds)
+    tgt_list = ", ".join(tgt["simulated_kinds"]) or "none"
+    if missing:
+        return {
+            "check": "sensors",
+            "status": "warn",
+            "detail": (f"source carries {', '.join(src['simulated_kinds'])}; target carries {tgt_list} "
+                       f"(missing {', '.join(missing)}) — simulation runs from task geometry, but a policy trained on "
+                       "source sensor streams will lack those observations on this arm"),
+        }
+    if not tgt["has_perception"]:
+        return {
+            "check": "sensors",
+            "status": "info",
+            "detail": (f"target carries {tgt_list} (no onboard camera or range sensor); recordings capture joint "
+                       "state, commands and the observer camera, not onboard perception"),
+        }
+    return {
+        "check": "sensors",
+        "status": "pass",
+        "detail": f"target carries simulated onboard sensors: {tgt_list}",
+    }
 
 
 # ---------------------------------------------------------------- declared in a URDF's Gazebo tags

@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useOnEngine } from "@/lib/backend";
+import { readRecording } from "@/lib/recordingWords";
+import { hasRobotSensorData } from "@/lib/sensorWiring";
 import type { ControllerExecution, ImprovementVerdict, RobotSummary, RunRecord, SkillMetrics } from "@/lib/types";
 import type { RunStream } from "@/lib/useRunStream";
 import { EventLog } from "../RunEvidence";
+import { RecordingPanel } from "../run/RecordingPanel";
 import { ControllerPanel } from "../transfer/ControllerPanel";
 import { describeDiscover, describeTransfer } from "../transfer/describe";
 import { ImaginationPanel } from "../transfer/ImaginationPanel";
@@ -116,6 +119,7 @@ export function RunPanel({ activity, stream, robot, robots, teacher: taught, sav
             <EventLog events={run.events} />
           </>
         )} />
+      {run && !busy && <RecordingPanel run={run} defaultOpen={hasRobotSensorData(readRecording(run.results))} />}
       {controller && !busy && <ControllerPanel execution={controller} />}
     </section>
   );

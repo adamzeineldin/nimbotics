@@ -71,8 +71,8 @@ export function EngineComingSoon() {
     <div role="note" aria-label="The engine download is coming soon" className="space-y-2 rounded-md bg-panel-2 p-4 text-left">
       <p className="text-sm font-medium text-ink">The engine download is coming soon</p>
       <p className="text-sm text-ink-2">
-        We are finishing a Mac app (Apple silicon) that runs the Lab&apos;s simulations on your computer: open it and
-        the Lab finds it by itself, no terminal needed. It is not available to download yet. Until then you can browse
+        We are finishing a Mac app (Apple silicon) that holds the Lab and runs its simulations on your computer: open
+        it and the Lab is there, no terminal needed. It is not available to download yet. Until then you can browse
         every robot, skill and run in the <Link href="/library" className="text-accent hover:underline">Library</Link>.
       </p>
     </div>

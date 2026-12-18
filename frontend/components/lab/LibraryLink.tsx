@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ApiError, PAYMENT_REQUIRED, connectEngine, disconnectEngine, pullLibrary, shareSkill } from "@/lib/api";
+import { API_BASE, ApiError, PAYMENT_REQUIRED, connectEngine, disconnectEngine, pullLibrary, shareSkill } from "@/lib/api";
 import { authHref, useAuth } from "@/lib/auth";
 import { useBase } from "@/lib/backend";
+import { sitePage } from "@/lib/inApp";
 import type { LinkStatus, PullResult, SkillDetail } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
+import { useInApp } from "@/lib/useInApp";
+import { AppConnect } from "./AppConnect";
 import { ErrorNote } from "../ui";
 
 interface LinkState {
@@ -23,9 +26,14 @@ interface LinkState {
 
 const needsPlan = (e: unknown): boolean => e instanceof ApiError && e.status === PAYMENT_REQUIRED;
 
-/** Where to subscribe: the site's /engine page (the Lab is served by the site, so this stays on it). */
+const CLOUD_PAGE = "/engine#cloud";
+
+/** Where to subscribe: the site's /engine page. From the app it opens in the browser, where the person is signed in. */
 function SubscribeLink() {
-  return <Link href="/engine#cloud" className="ml-1 text-accent hover:underline">See Nimbotics Cloud</Link>;
+  const inApp = useInApp();
+  const cls = "ml-1 text-accent hover:underline";
+  if (inApp) return <a href={sitePage(CLOUD_PAGE, true, API_BASE)} target="_blank" rel="noreferrer" className={cls}>See Nimbotics Cloud</a>;
+  return <Link href={CLOUD_PAGE} className={cls}>See Nimbotics Cloud</Link>;
 }
 
 const LinkContext = createContext<LinkState | null>(null);
@@ -99,6 +107,7 @@ export function LibraryBar() {
   const link = useLibraryLink();
   const base = useBase();
   const { user } = useAuth();
+  const inApp = useInApp();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,11 +136,12 @@ export function LibraryBar() {
               Disconnect</button>
           </span>
         )}
-        {status && !status.connected && user && (
+        {status && !status.connected && inApp && <AppConnect onConnected={link.reloadStatus} pending={status.pending === true} />}
+        {status && !status.connected && !inApp && user && (
           <button type="button" disabled={busy} onClick={() => void change(() => connectEngine(base))} className="pill text-xs disabled:opacity-50">
             {busy ? "Connecting…" : "Connect to my account"}</button>
         )}
-        {status && !status.connected && !user && (
+        {status && !status.connected && !inApp && !user && (
           <Link href={authHref("signin", pathname)} className="text-accent hover:underline">Sign in to share what you make</Link>
         )}
       </section>

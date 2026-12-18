@@ -34,6 +34,23 @@ export interface LinkStatus {
   connected: boolean;
   user_name: string | null;
   library_url: string;
+  /** A connection started in the app is waiting for the person to approve it in their browser (D125). */
+  pending?: boolean;
+}
+
+/** The engine's pairing: the Library page where the person approves, and the code both sides show (D125). */
+export interface EnginePairing {
+  pairing_id: string;
+  url: string;
+  code: string;
+  expires_at: string;
+}
+
+/** What the Library's approval page shows about a pairing. */
+export interface PairingView {
+  code: string;
+  expires_at: string;
+  approved: boolean;
 }
 
 export interface PullResult {
@@ -75,6 +92,8 @@ export interface RobotSummary {
   created_at: string;
   maker: string;
   controller: string | null;
+  /** Sensors and cameras read from the robot's profile (simulated in MuJoCo, or declared in URDF). */
+  instruments?: Instrument[];
   visibility: Visibility;
   /** The signed-in viewer uploaded it. */
   mine: boolean;

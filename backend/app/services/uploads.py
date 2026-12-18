@@ -34,7 +34,7 @@ import mujoco
 import numpy as np
 
 from app.config import UPLOAD_DIR
-from app.services import hold_still, storage
+from app.services import hold_still, robot_instruments, storage
 from app.services.robot_catalog import ROBOTS, EndEffectorDecl, RobotDecl, register, unregister
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -408,8 +408,11 @@ def normalize(model_file: Path, dest: Path, tool_hint: str | None, replace_servo
     notes.append(f"Arm joints ({len(names)}), base to tool: {', '.join(names)}.")
     own_servos = _has_servos(model, joints)
     if replace_servos or not own_servos:
+        replaced_actuators: dict[str, str] = {}
         for act in list(spec.actuators):
             if act.target in names:
+                if act.name:
+                    replaced_actuators[act.name] = f"nimbotics_{act.target}"
                 spec.delete(act)
         for j, name, (kp, kv) in zip(joints, names, _servo_gains(model, joints), strict=True):
             act = spec.add_actuator(name=f"nimbotics_{name}", target=name, trntype=mujoco.mjtTrn.mjTRN_JOINT)
@@ -417,8 +420,11 @@ def normalize(model_file: Path, dest: Path, tool_hint: str | None, replace_servo
             if model.jnt_limited[j]:
                 act.ctrlrange = list(model.jnt_range[j])
                 act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE
+        retargeted = _retarget_actuator_sensors(spec, replaced_actuators)
         notes.append(f"Added {len(joints)} position servos ({SERVO_HZ:.0f} Hz, critically damped); "
                      + ("the model's own could not hold the arm still in simulation." if own_servos else "the model had none."))
+        if retargeted:
+            notes.append(f"Retargeted {retargeted} actuator sensor(s) to the added position servos.")
         # The servos' damping is sized for the arm's heaviest pose. MuJoCo's default Euler integrator applies motor
         # damping explicitly, which diverges at a pose where a joint turns little inertia (an arm standing straight
         # up); implicitfast integrates it implicitly, as the catalog arms' own models do.
@@ -435,10 +441,28 @@ def normalize(model_file: Path, dest: Path, tool_hint: str | None, replace_servo
         notes.append("Added a floor and lights.")
     (dest / SCENE_FILE).write_text(_scene_text(spec, model_file, dest), encoding="utf-8")
     tool_name = model.body(tool).name
-    mount = _mount(_compile(_load_spec(dest / SCENE_FILE)), tool_name)
+    prepared = _compile(_load_spec(dest / SCENE_FILE))
+    mount = _mount(prepared, tool_name)
     if mount is not None:
         notes.append(f"The arm is mounted on {mount[0]!r} at {mount[1][2]:.2f} m; tasks are placed in front of it.")
+    live_instruments = robot_instruments.model_instruments(prepared)
+    if live_instruments:
+        listed = ", ".join(f"{i.name} ({i.kind})" for i in live_instruments[:8])
+        more = f" and {len(live_instruments) - 8} more" if len(live_instruments) > 8 else ""
+        notes.append(f"Simulated onboard instruments kept for recording: {listed}{more}.")
     return Normalized(ee_site=site, ee_body=tool_name, notes=tuple(notes), mount=mount[1] if mount else None)
+
+
+def _retarget_actuator_sensors(spec: mujoco.MjSpec, replaced: dict[str, str]) -> int:
+    """Point actuator sensors whose original motor was replaced at the new Nimbotics servo, so they keep recording."""
+    if not replaced:
+        return 0
+    count = 0
+    for sensor in list(spec.sensors):
+        if sensor.objtype == mujoco.mjtObj.mjOBJ_ACTUATOR and sensor.objname in replaced:
+            sensor.objname = replaced[sensor.objname]
+            count += 1
+    return count
 
 
 MOUNT_AT_ORIGIN_M = 1e-3

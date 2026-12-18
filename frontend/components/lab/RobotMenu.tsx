@@ -116,7 +116,7 @@ export function RobotMenu({ label, options, value, disabled, onPick, footer }: R
             ))}
             {shown.length === 0 && <li className="px-2 py-2 text-xs text-ink-3">No robot matches “{query}”.</li>}
           </ul>
-          {footer && <div className="mt-1 border-t border-line px-2 pb-0.5 pt-1.5 text-xs">{footer}</div>}
+          {footer && <div onClick={() => setOpen(false)} className="mt-1 border-t border-line px-2 pb-0.5 pt-1.5 text-xs">{footer}</div>}
         </div>
       )}
     </div>

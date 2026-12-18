@@ -46,7 +46,7 @@ check_host() {
     [ "$(uname -s)" = Darwin ] || die "the Mac app is built on a Mac"
     [ "$(uname -m)" = arm64 ] || die "build on Apple silicon: MuJoCo has no Intel Mac build"
     local tool
-    for tool in uv swiftc codesign hdiutil rsvg-convert iconutil; do
+    for tool in uv swiftc codesign hdiutil rsvg-convert iconutil npx; do
         command -v "$tool" >/dev/null 2>&1 || die "$tool is needed (rsvg-convert: brew install librsvg)"
     done
 }
@@ -115,6 +115,28 @@ install_engine() {
     "$py/bin/python3" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$py/lib" >/dev/null \
         || die "compiling to bytecode failed"
     "$py/bin/python3" -I -c 'import app.engine_cli, app.main' || die "the engine does not import in the app's Python"
+}
+
+# The Lab's pages go inside the app and its engine serves them (D125): the same static export the hosted image
+# builds, pointed at this computer's engine for work and at the hosted Library for shared skills.
+build_lab() {
+    say "Building the Lab's pages into the app..."
+    local web="$repo/frontend"
+    [ -d "$web/node_modules" ] || die "frontend/node_modules is missing: run make setup first"
+    if [ "$worktree" = no ] && [ -n "$(git -C "$repo" status --porcelain -- frontend)" ]; then
+        die "frontend/ has uncommitted changes: commit them, or pass --worktree for a test build"
+    fi
+    rm -rf "$web/out"
+    # A clean environment, like the self-check: the pages must not depend on who runs the build. (Run by a coding
+    # agent, Next 16.4 stops an export build to recommend an upgrade and cannot be retried, as the export clears
+    # the folder that remembers the stop.)
+    (cd "$web" && env -i HOME="$HOME" PATH="$PATH" NEXT_OUTPUT=export NEXT_DIST_DIR=out NEXT_TELEMETRY_DISABLED=1 \
+        NEXT_PUBLIC_API_BASE=https://nimbotics.net NEXT_PUBLIC_ENGINE_BASE=http://127.0.0.1:17860 \
+        npx next build >"$work/lab.log" 2>&1) || { cat "$work/lab.log" >&2; die "building the Lab's pages failed (see above)"; }
+    [ -f "$web/out/lab.html" ] || [ -f "$web/out/lab/index.html" ] || die "the build made no Lab page"
+    cp -R "$web/out" "$resources/lab"
+    rm -rf "$web/out"
+    say "Lab pages: $(du -sh "$resources/lab" | cut -f1)."
 }
 
 build_launcher() {
@@ -187,6 +209,7 @@ main() {
     app_paths
     install_python
     install_engine
+    build_lab
     build_launcher
     build_icon
     self_check

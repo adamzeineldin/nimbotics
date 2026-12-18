@@ -33,6 +33,7 @@ from app.services.jobs import RunContext
 from app.services.reasoning import get_provider
 from app.services.registry import Registry
 from app.services.robot_catalog import get_robot_decl
+from app.services.robot_instruments import sensor_compatibility
 from app.services.route_planner import RouteCandidate, generate_candidates, route_waypoints
 from app.services.task_scene import default_placement, family_of, generate_task, task_to_base
 
@@ -92,6 +93,10 @@ def compatibility(
         {"check": "scene", "status": "info",
          "detail": "same scene as source" if task.scene_id == capsule.task.scene_id
          else f"new scene {task.scene_id} (strategy regenerated from its geometry)"},
+        sensor_compatibility(
+            source.profile.instruments if source and source.profile else [],
+            target.profile.instruments if target.profile else [],
+        ),
     ]
     if setup is not None:
         shoulder = setup.adapter.new_data().xanchor[setup.adapter.joints[0].joint_id]

@@ -105,6 +105,7 @@ function detail(key: StageKey, props: RunStepsProps): ReactNode {
   const { pic, names, kind } = props;
   const { robot, teacher } = names;
   const reach = pic.compatibility.find((c) => c.check === "strategy_within_reach");
+  const sensors = pic.compatibility.find((c) => c.check === "sensors");
   const reachPct = reach?.detail.match(/(\d+)% of target/)?.[1];
   switch (key) {
     case "skill":
@@ -127,6 +128,9 @@ function detail(key: StageKey, props: RunStepsProps): ReactNode {
               ? `The ${teacher} has ${names.teacherDof} joints and the ${robot} has ${names.robotDof}: angles can't be copied`
               : `both ${names.robotDof} joints, different links: copied angles would miss`),
           ]} />
+          {sensors && (
+            <p className={sensors.status === "warn" ? "text-warn" : "text-ink-3"}>Sensors: {sensors.detail}</p>
+          )}
         </div>
       );
     case "routes":

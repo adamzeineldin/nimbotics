@@ -6,10 +6,12 @@ skill needs joins the fleet here and gets its passport computed from the model h
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
 import os
+import secrets
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -128,6 +130,51 @@ def connect(store: TokenStore, client: httpx.Client, token: str) -> Connection:
     connection = Connection(token=token, user_name=answer.json()["name"])
     store.save(connection)
     return connection
+
+
+# ---------------------------------------------------------------- pairing through the browser (D125)
+@dataclass(frozen=True)
+class PendingPairing:
+    """A pairing this engine started. The verifier never leaves the engine except to claim the token."""
+
+    pairing_id: str
+    verifier: str
+    code: str
+    expires_at: str
+
+    def page(self, client: httpx.Client) -> str:
+        return f"{library_url(client)}/connect?pairing={self.pairing_id}"
+
+
+def start_pairing(client: httpx.Client) -> PendingPairing:
+    verifier = secrets.token_urlsafe(32)
+    challenge = hashlib.sha256(verifier.encode()).hexdigest()
+    try:
+        answer = client.post("/api/pairings", json={"challenge": challenge})
+    except httpx.HTTPError as exc:
+        raise _unreachable(client) from exc
+    if answer.status_code == 404:
+        raise LinkError(502, "This Library cannot connect the app yet. Try again after it is updated.")
+    if answer.status_code != 201:
+        raise LinkError(502 if answer.status_code >= 500 else answer.status_code, _message(answer))
+    body = answer.json()
+    return PendingPairing(pairing_id=body["pairing_id"], verifier=verifier, code=body["code"],
+                          expires_at=body["expires_at"])
+
+
+def claim_pairing(store: TokenStore, client: httpx.Client, pairing: PendingPairing) -> Connection | None:
+    """The connection once the person has approved; None while they have not. LinkError 410 when it has ended."""
+    try:
+        answer = client.post(f"/api/pairings/{pairing.pairing_id}/claim", json={"verifier": pairing.verifier})
+    except httpx.HTTPError as exc:
+        raise _unreachable(client) from exc
+    if answer.status_code == 202:
+        return None
+    if answer.status_code in (403, 404):
+        raise LinkError(410, _message(answer))
+    if answer.status_code != 200:
+        raise LinkError(502, _message(answer))
+    return connect(store, client, answer.json()["token"])
 
 
 # ---------------------------------------------------------------- pulling

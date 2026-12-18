@@ -635,7 +635,8 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ not started
   Neon, R2 read and write in the logs, URSim 5.26 ready.
 - ⬜ API calls take ~1.1–1.4 s: the server is in Germany and Neon is in US East, so every query crosses the Atlantic.
   A Neon project in Frankfurt (copied with `scripts/copy_to_cloud.py`) would fix it.
-- ⬜ Delete the stopped codespace (its disk still bills) and the old R2 token `nimbotics-site`.
+- ✅ Deleted the stopped codespace `agentnet-demo` (2026-11-22).
+- ⬜ Delete the old R2 token `nimbotics-site`.
 
 ## Library / engine split, slice 1: server modes and `nimbotics-engine` ✅ (2026-11-04, branch only, not deployed)
 Plan in DECISIONS.md D104. Nothing ships before the hackathon ends on 2026-11-10; the live site stays in `full` mode.
@@ -1205,4 +1206,89 @@ Linux ran in Docker as a non-root user with a 32 MB noexec /tmp; every container
 - Not done: the frontend was not opened in a browser for the new wording (rollers, carried limbs, omni); `make e2e`
   not re-run; only arms run, so no real quadruped, drone or wheeled base has been simulated moving; the 20 MB and
   80 MB upload limits are unchanged and are a product call; a humanoid's legs are still offered beside its arms; Menagerie has no tracked, snake, underwater or soft robot.
+
+## The Lab inside the Mac app, first part 🟡 (2026-11-20, branch only, nothing published or deployed)
+
+- D125 (the user's call): the app holds the Lab and the engine; the hosted site keeps the website and the Library
+  database only. Browsing the Library on the site stays free; using it from the app needs Nimbotics Cloud.
+- Engine: with `NIMBOTICS_LAB_DIR` it serves the Lab's pages, `/` goes to `/lab`, and health says `engine.lab`.
+  7 new tests in tests/test_engine_lab.py, written first and seen failing.
+- App: `build_app.sh` builds the pages into `Resources/lab`; `EngineApp.swift` shows them in a "Nimbotics Lab"
+  window (WKWebView) and no longer opens nimbotics.net/lab in a browser. Links that leave the engine open in the
+  browser. 4 tests in installer/tests/test_mac_app.py rewritten first.
+- Checked on this Mac: `make mac-app OUT=/Users/<me>/nimbotics-app ARGS=--worktree` built and signed the app (337 MB,
+  112 MB .dmg); opened, its engine answered in 3 s with `lab: true`, `/lab` returned the page, and a window titled
+  "Nimbotics Lab" was on screen. The live Library answers the app's origin (CORS) on `/api/health`.
+- `make test` 984 passed, 1 skipped; `make installer-test` 193 passed; `make smoke` 10 of 10 PASS. The frontend's
+  code did not change, so its tests were not re-run.
+- Not checked: what the window shows (no screen access from the build session), a run started from the window,
+  an upload or a download through the window.
+- Not done: taking the Lab off the hosted site; `make e2e`.
+
+## Signing in from the app ✅ code, ⬜ not deployed (2026-11-20, branch only)
+
+- The app connects to a Library account through the browser (D125): the Lab's "Connect to my account" starts a
+  pairing on the engine, the browser opens the Library's new /connect page, the person signs in there, checks an
+  8-letter code against the one in the app and approves, and the engine collects a personal token. The app never
+  sees a password or a cookie. A reloaded Lab picks a waiting request up again.
+- Library: `api/pairings.py`, a `pairings` table, capped per day, 10 minutes each, one use. Engine:
+  `/api/link/pairing` (start, read back, claim). Site: `app/connect`. Lab: `components/lab/AppConnect.tsx`.
+- Tests written first and seen failing: 15 in tests/test_pairing.py (wrong secret, second person, expiry, unknown
+  id, daily cap, one use, the engine's side) and 6 in lib/inApp.test.mts.
+- Checked by hand on this Mac with a throwaway Library (library mode, its own database) and an engine on port
+  17861 serving the Lab: clicked Connect in the Lab, the /connect page asked for sign-in, a test account saw the
+  code and approved, and the engine then reported "connected" under that account's name.
+- `make test` 999 passed, 1 skipped; `make installer-test` 193 passed; `make smoke` 10 of 10 PASS; frontend
+  `npm test` 57 passed, `tsc` and `eslint` clean.
+- Not checked: the same flow inside the Mac app's window (the build on this Mac predates it), and against the live
+  Library, which does not have these endpoints until it is deployed.
+- Found: an output folder on the synced Desktop breaks signing ("detritus not allowed"); build outside synced
+  folders. `make mac-app OUT=~/...` fails because the Makefile quotes OUT; give a full path. Next 16.4.3 reports
+  a known security vulnerability and recommends `next upgrade`; not upgraded yet.
+
+## The Lab is off the public website ✅ code, ⬜ not deployed (2026-11-21, branch only)
+
+- On any address that is not this computer's own, the pages no longer look for an engine: /lab shows "The Lab is in
+  the Nimbotics app" with a link to the Library, and adding a robot or a motion check shows a short note (D125).
+  The app's pages and local development are unchanged.
+- 3 tests in lib/workspacePick.test.mts written first and seen failing. Frontend `npm test` 60 passed, `tsc` and
+  `eslint` clean. The backend did not change after the last full run (999 passed).
+- Checked in a browser: the static export of the site, opened on this Mac's network address (not a loopback
+  address, like the public site), showed the card on /lab and made no request to port 17860.
+- Not checked: /present's "Run live" wording on the public site; `make e2e` and `make e2e-split` (the split run
+  expects the old Lab on a library site and will need updating).
+- Not done: deploying it. nimbotics.net still serves the old Lab page.
+
+## New look for the website and a new home page ✅ live (2026-11-26; Cloud Run revision nimbotics-00004-xxv, commit c6d8c11 on branch deploy/redesign)
+
+- The whole site is dark navy with a pale blue accent, in Instrument Sans; the old logo is kept with both dots blue (D126).
+- Home page: a grid of squares that forms four robots in turn, tabs for what the app does with a task (replay,
+  adapt, learn, record), and a schematic graph of what saving skills changes. The graph has no numbers and says so.
+- The story and questions moved from the home page to /how-it-works, linked from the footer.
+- Sign-in button and pages restyled. Icon, favicon, Apple icon and the link-preview image redrawn; share title and
+  description rewritten.
+- Checked in a browser on the local site: home (hero animates, all four tabs switch), /blog, /library, /signin.
+- `make test` 999 passed, 1 skipped; `make smoke` all robots PASS. Frontend `npm test` 60 passed, `tsc` and `eslint`
+  clean, and the two end-to-end tests for the home page and /how-it-works pass; the rest of `make e2e` was not run.
+- Deployed at the user's request with `deploy/cloudrun.sh update nimbotics us-east4`, from `deploy/redesign`: the live commit
+  (e74a982) plus the redesign commit alone, so 08fd054 (any-robot uploads, recordings) is still not live. The first
+  push dropped its connection and the retry went through. Checked on nimbotics.net: headline, 4 tabs switching, hero
+  animating, sign-in button, /blog /library /signin /how-it-works and the preview image all answer 200, no console errors.
+- The previous image (2bf9bcf, revision nimbotics-00003-4df) is kept for a rollback.
+- Not decided: whether to delete `components/ParticleArm.tsx`, now unused. Next 16.4.3 still reports a known vulnerability.
+
+## Lab sensor wiring for arms ✅ (2026-11-30, branch only)
+
+- Backend (D127):
+  - `services/uploads.py`: when non-servo actuators on an uploaded arm are replaced by Nimbotics position servos, any MuJoCo `mjOBJ_ACTUATOR` sensor (`actuatorpos`/`actuatorvel`/`actuatorfrc`) targeting them is retargeted to `nimbotics_<joint>` instead of breaking compilation; upload notes list the simulated onboard instruments kept for recording.
+  - `models/robot.py` & `services/fleet.py`: `RobotSummary` now carries `instruments` from `passport.profile.instruments` (empty default for older passports).
+  - `services/robot_instruments.py`: added `observation_summary` (separating simulated vs URDF-declared instruments and flagging onboard perception `camera`/`range` and contact sensing `force_torque`/`contact`) and `sensor_compatibility`.
+  - `services/capsules.py` & `services/transfer.py`: capsules record `source_sensors` and `perception_for_policy` in `requirements`; transfers include an advisory `"sensors"` compatibility check (warns when the target lacks source sensor streams or notes when the target has no onboard perception, without blocking physics).
+- Frontend (D127):
+  - `components/lab/Lab.tsx`, `RobotMenu.tsx`, `robots/AddRobot.tsx`, `robots/UploadRobot.tsx`: inline `+ Add arm` / upload flow directly inside the Lab (talking to the Lab's engine backend, reloading and selecting the added/uploaded arm), sensor counts in the robot menu, detected sensors shown after arm upload, and a downloadable sensed example arm (`public/examples/nimbotics-sensed-arm.xml` with wrist camera, IMU, force/torque, rangefinder, and joint encoders).
+  - `components/lab/SensorBar.tsx` & `lib/sensorWiring.ts`: shows the selected arm's simulated vs URDF-declared sensors and honest observation readiness for training/policy deployment.
+  - `components/lab/Decision.tsx`, `RunPanel.tsx`, `run/RecordingPanel.tsx`, `run/RunSteps.tsx`: flags teacher→learner sensor mismatches before adapting, shows the `"sensors"` compatibility check in run steps, and renders `RecordingPanel` (auto-opened when robot cameras or sensor streams were captured) right inside the Lab.
+- Checked: `pytest backend/tests` 1003 passed, 1 skipped (4 new in `backend/tests/test_sensor_wiring.py`: observation summary, sensor compatibility, actuator-sensor retargeting + motion check, and sensed example arm upload → discover → recording → transfer-to-UR5e warning); `make smoke` 10 of 10 PASS; frontend `npm test` 68 passed (8 new in `frontend/lib/sensorWiring.test.mts`), `tsc --noEmit` and `eslint` clean.
+- Not done: rebuilding `Nimbotics Engine.app` (`make mac-app`) to bundle the updated Lab pages, or closed-loop policy training/inference consuming the recorded sensor streams.
+
 

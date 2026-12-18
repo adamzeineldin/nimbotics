@@ -34,6 +34,54 @@ class TokenOwner(BaseModel):
     name: str
 
 
+class Pairing(BaseModel):
+    """An engine asking to be connected to an account; `user_id` is set once a signed-in person approves (D125)."""
+
+    model_config = ConfigDict(frozen=True)
+    pairing_id: str
+    challenge: str
+    code: str
+    expires_at: datetime
+    user_id: str | None = None
+
+
+class PairingRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    # SHA-256 (hex) of a secret only the engine holds; the token goes to whoever shows that secret.
+    challenge: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class PairingStarted(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    pairing_id: str
+    code: str
+    expires_at: datetime
+
+
+class PairingView(BaseModel):
+    """What the approving person's page shows."""
+
+    model_config = ConfigDict(frozen=True)
+    code: str
+    expires_at: datetime
+    approved: bool
+
+
+class PairingClaim(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    verifier: Annotated[str, StringConstraints(min_length=32, max_length=200)]
+
+
+class EnginePairing(BaseModel):
+    """What the engine tells the Lab: where the person approves, and the code both sides show."""
+
+    model_config = ConfigDict(frozen=True)
+    pairing_id: str
+    url: str
+    code: str
+    expires_at: datetime
+
+
 class ImportResult(BaseModel):
     model_config = ConfigDict(frozen=True)
     run_id: str
@@ -50,6 +98,8 @@ class LinkStatus(BaseModel):
     connected: bool
     user_name: str | None = None
     library_url: str
+    # True while a pairing started on this engine waits for the person's approval (D125).
+    pending: bool = False
 
 
 class SkippedSkill(BaseModel):

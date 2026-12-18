@@ -3,13 +3,14 @@
 import { useRef, useState } from "react";
 import { ApiError, uploadRobot } from "@/lib/api";
 import { useBase, useOnEngine } from "@/lib/backend";
-import { isNoArmRefusal, profileHeadline } from "@/lib/profileWords";
+import { isNoArmRefusal, instrumentLine, profileHeadline } from "@/lib/profileWords";
 import type { ArmOption, UploadResult } from "@/lib/types";
 import { ActButton } from "../auth/SignIn";
 import { Disclosure, ErrorNote } from "../ui";
 import { ProfileSummary } from "./ProfileSummary";
 
 const EXAMPLE = "/examples/nimbotics-capsule-arm.xml";
+const SENSED_EXAMPLE = "/examples/nimbotics-sensed-arm.xml";
 
 interface Choice { tool?: string; modelOnly?: boolean }
 
@@ -34,7 +35,7 @@ function limbName(tool: string): string {
  * with no arm (a wheelchair, a wheeled base) is not refused: it is stored as a model, and what was read from it
  * (kind, base, wheels, motors, sensors) is shown.
  */
-export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void }) {
+export function UploadRobot({ onAdded, inLab = false }: { onAdded: (robotId: string) => void; inLab?: boolean }) {
   const base = useBase();
   const onEngine = useOnEngine();
   const input = useRef<HTMLInputElement>(null);
@@ -93,6 +94,7 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
             <li key={t} className="rounded-full bg-panel-2 px-2.5 py-1 font-mono">{t}</li>
           ))}
           <li><a href={EXAMPLE} download className="ml-1 text-accent hover:underline">Example arm ↓</a></li>
+          <li><a href={SENSED_EXAMPLE} download className="ml-1 text-accent hover:underline">Example arm with sensors ↓</a></li>
         </ul>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -137,8 +139,19 @@ export function UploadRobot({ onAdded }: { onAdded: (robotId: string) => void })
       {result && (
         <div className="rounded-xl border border-good/40 bg-panel px-4 py-3 text-sm" aria-live="polite">
           {result.robot && (
-            <p className="text-good">✓ The {result.robot.short_name} ({result.robot.dof} joints, reaches {result.robot.max_reach_m.toFixed(2)} m)
-              {onEngine ? "is on your computer" : "is in the fleet"}. Pick it in the Lab.</p>
+            <>
+              <p className="text-good">✓ The {result.robot.short_name} ({result.robot.dof} joints, reaches {result.robot.max_reach_m.toFixed(2)} m){" "}
+                {onEngine ? "is on your computer" : "is in the fleet"}. {inLab ? "Selected in the Lab." : "Pick it in the Lab."}</p>
+              {result.robot.instruments && result.robot.instruments.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Detected sensors">
+                  {result.robot.instruments.map((i) => (
+                    <li key={`${i.source}:${i.kind}:${i.name}`} className="rounded-full bg-panel-2 px-2.5 py-0.5 font-mono text-[11px] text-ink-2">
+                      {instrumentLine(i)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
           {result.model && (
             <p className="text-good">✓ Stored the {result.model.name}

@@ -18,6 +18,7 @@ from app.models.skill import (
     TaskSpec,
 )
 from app.services.registry import utcnow
+from app.services.robot_instruments import observation_summary
 from app.services.simulation import ExecutionResult
 from app.services.task_scene import FRAME_CONVENTION, base_to_task, family_of, to_vec3
 
@@ -61,6 +62,7 @@ def build_capsule(
     stride = max(1, len(trace) // MAX_TRACE_POINTS)
     wps = np.array(winner.waypoints_task)
     verified = [c for c in candidates if c.outcome == "verified"]
+    obs = observation_summary(passport.profile.instruments if passport.profile is not None else [])
     return ExperienceCapsule(
         skill_id=new_skill_id(winner.route_class),
         parent_skill_id=parent.skill_id if parent else None,
@@ -85,6 +87,8 @@ def build_capsule(
             "route_bbox_task_min": to_vec3(wps.min(axis=0)),
             "route_bbox_task_max": to_vec3(wps.max(axis=0)),
             "source_min_link_clearance_m": winner.min_clearance_m,
+            "source_sensors": obs["simulated_kinds"],
+            "perception_for_policy": "onboard_camera_or_range" if obs["has_perception"] else "external_or_fixed_scene_only",
         },
         environment={
             "scene_id": task.scene_id,

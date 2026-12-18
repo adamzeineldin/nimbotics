@@ -149,7 +149,7 @@ def engine():
 
 def test_health_names_the_engine_version_and_api(engine):
     body = engine.get("/api/health").json()
-    assert body["engine"] == {"version": engine_version(), "api": ENGINE_API}
+    assert body["engine"] == {"version": engine_version(), "api": ENGINE_API, "lab": False}
     assert body["engine"]["version"] == "0.1.0"
     render_caps = body["capabilities"]["render"]
     assert set(render_caps) == {"backend", "renderer", "effects"}

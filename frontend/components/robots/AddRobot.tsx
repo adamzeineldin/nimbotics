@@ -50,22 +50,26 @@ function Catalog({ entries, onAdded }: { entries: CatalogEntry[]; onAdded: (entr
 }
 
 interface AddRobotProps {
-  /** A catalog arm joined this site's fleet. */
+  /** A catalog arm joined the active fleet. */
   onCatalogAdded: (robotId: string) => void;
-  onUploaded: () => void;
+  /** An uploaded robot joined the active fleet (or was stored as a model). */
+  onUploaded: (robotId: string) => void;
+  /** True when mounted inside the Lab itself, which already talks to the active engine. */
+  inLab?: boolean;
 }
 
 /**
- * Add a catalog arm or upload a robot, on the backend this part of the page uses. On the engine the robot joins the
- * visitor's own computer, not the Library page behind this, so it says so and points to the Lab (D106).
+ * Add a catalog arm or upload a robot, on the backend this part of the page uses. On the engine outside the Lab
+ * (e.g. from the Library page), the robot joins the visitor's own computer rather than the Library behind it, so it
+ * says so and points to the Lab (D106). Inside the Lab it updates and selects the arm immediately.
  */
-export function AddRobot({ onCatalogAdded, onUploaded }: AddRobotProps) {
+export function AddRobot({ onCatalogAdded, onUploaded, inLab = false }: AddRobotProps) {
   const onEngine = useOnEngine();
   const catalog = useApi<CatalogEntry[]>("/api/robots/catalog");
   const [ready, setReady] = useState<CatalogEntry | null>(null);
   const added = (entry: CatalogEntry) => {
     catalog.reload();
-    if (onEngine) setReady(entry);
+    if (onEngine && !inLab) setReady(entry);
     else onCatalogAdded(entry.robot_id);
   };
   return (
@@ -78,7 +82,7 @@ export function AddRobot({ onCatalogAdded, onUploaded }: AddRobotProps) {
         </p>
       )}
       {catalog.data && <Catalog entries={catalog.data} onAdded={added} />}
-      <UploadRobot onAdded={onUploaded} />
+      <UploadRobot onAdded={onUploaded} inLab={inLab} />
     </div>
   );
 }

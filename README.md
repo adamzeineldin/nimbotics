@@ -18,6 +18,10 @@ Every result is **simulation-verified** in MuJoCo. None of it is physical-world 
 | **Library** (the hosted site) | Lists the shared skills and robots, handles sign-in and the blog, takes skills shared from engines. It never simulates. | Browsing is free |
 | **Nimbotics Cloud** | A monthly Stripe subscription for pulling Library skills into an engine and sharing to the Library. Off unless `NIMBOTICS_BILLING=stripe`. | Paid |
 
+> **Where this is going (D125, 2026-11-20).** The Lab moves inside the Mac app, next to the engine, and the hosted
+> site keeps only the website and the Library database. The table above describes what is built today, where the
+> site still serves the Lab page. The move is decided and not built yet.
+
 One FastAPI backend runs in one of three modes (`NIMBOTICS_MODE`, see [backend/app/modes.py](backend/app/modes.py)):
 `full` (one server does everything; the default and what local dev uses), `library` and `engine`. The reasons are in
 [DECISIONS.md](DECISIONS.md) D104 to D118.

@@ -7,20 +7,25 @@ import { Disclosure } from "../ui";
 
 interface RecordingPanelProps {
   run: RunRecord;
+  /** Open the recording drawer immediately (used in the Lab when the arm recorded onboard sensor or camera streams). */
+  defaultOpen?: boolean;
 }
 
 /**
  * What was recorded while the run executed: the robot's state, the commands sent to it, its sensors and its own
  * cameras, one sample per video frame. Read from the stored run record; nothing is shown for a run with no recording.
  */
-export function RecordingPanel({ run }: RecordingPanelProps) {
+export function RecordingPanel({ run, defaultOpen = false }: RecordingPanelProps) {
   const apiUrl = useApiUrl();
   const recording = readRecording(run.results);
-  if (!recording) return null;
+  const error = typeof run.results.recording_error === "string" ? run.results.recording_error : null;
+  if (!recording) {
+    return error ? <p className="text-xs text-ink-3">Episode data was not recorded: {error}</p> : null;
+  }
   const robotCameras = recording.cameras.filter((c) => c.role === "robot_camera");
   const { recording: manifestUrl, recording_data: dataUrl } = run.artifacts;
   return (
-    <Disclosure summary="Recorded data" hint={recordingHeadline(recording)}>
+    <Disclosure summary="Recorded data" hint={recordingHeadline(recording)} open={defaultOpen || undefined}>
       <div className="space-y-3 text-xs text-ink-2">
         <p>
           One sample per video frame, labelled {recording.success ? "as a run that passed its checks" : "as a run that failed its checks"}.

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { LearningCheck, RobotSummary, SkillMetrics } from "@/lib/types";
 import { fmtSec } from "@/lib/format";
+import { transferSensorNote } from "@/lib/sensorWiring";
 import { ActButton } from "../auth/SignIn";
 import { routePhrase } from "../transfer/describe";
 import { Badge } from "../ui";
@@ -50,6 +51,7 @@ export function Decision({ check, robot, robots, busy, onClearTask, onReplay, on
   const me = robot.short_name;
   const source = check.sources.find((s) => s.skill_id === sourceId) ?? check.sources[0];
   const next = check.improve_sources[0];
+  const adaptSensorNote = source ? transferSensorNote(name(source.robot_id), byId(source.robot_id)?.instruments, me, robot.instruments) : null;
   const sourceOptions: MenuOption[] = check.sources.map((s, i) => ({
     id: s.skill_id, robot: byId(s.robot_id), label: name(s.robot_id), note: i === 0 ? "best match" : undefined,
     detail: `${byId(s.robot_id)?.dof ?? "?"} joints · ${fmtSec(s.execution_s)} · ${routePhrase(s.route)}`,
@@ -94,6 +96,7 @@ export function Decision({ check, robot, robots, busy, onClearTask, onReplay, on
             <span className="text-xs text-ink-3">{routePhrase(source.route)}</span>
           </div>
           <Metrics m={source} />
+          {adaptSensorNote && <p className="rounded-xl bg-panel-2/70 px-3.5 py-2.5 text-xs text-ink-2">{adaptSensorNote}</p>}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <ActButton onClick={() => onAdapt(source, choice)} disabled={busy} className="button-primary disabled:opacity-50"
               title={`The ${me} gets the task's geometry and the route, never joint angles, and solves its own motion.`}>

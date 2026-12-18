@@ -13,14 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api import (
-    auth, benchmarks, blog, cloud, controller, demo, engine_page, health, imports, library, link,
+    auth, benchmarks, blog, cloud, controller, demo, engine_page, health, imports, library, link, pairings,
     password_auth, real_data, robots, runs, sharing, skills, tasks, tokens, transfers, verifications,
 )
 from app.api import billing as billing_api
 from app.artifact_files import ArtifactFiles
 from app.canonical_host import WwwRedirect
-from app.config import (ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, LIBRARY_URL, MODE, ORIGIN_SECRET, PUBLIC_URL,
-                        SITE_ORIGIN, WEB_DIR)
+from app.config import (ARTIFACT_DIR, CORS_ORIGIN_REGEX, DATABASE, LAB_DIR, LIBRARY_URL, MODE, ORIGIN_SECRET,
+                        PUBLIC_URL, SITE_ORIGIN, WEB_DIR)
 from app.modes import ENGINE_HOSTS, EngineOriginGuard, Mode, cors_origin_regex, parse_mode, simulates
 from app.origin_secret import OriginSecretGuard
 from app.services.daily_counts import DailyCounts
@@ -83,12 +83,15 @@ def create_app(
     web_dir: Path | None = WEB_DIR, public_url: str | None = PUBLIC_URL, mode: str | None = MODE,
     site_origin: str = SITE_ORIGIN, library_client: httpx.Client | None = None,
     billing: BillingSettings | None = None, stripe_transport: httpx.BaseTransport | None = None,
-    origin_secret: str | None = ORIGIN_SECRET,
+    origin_secret: str | None = ORIGIN_SECRET, lab_dir: Path | None = LAB_DIR,
 ) -> FastAPI:
     server_mode: Mode = parse_mode(mode)
     app = FastAPI(title="Nimbotics", version=engine_version(), lifespan=lifespan)
     app.state.mode = server_mode
     app.state.site_origin = site_origin
+    # Only an engine serves the Lab's pages (D125); a folder that is not there is treated as not given.
+    engine_lab = lab_dir if server_mode == "engine" and lab_dir is not None and lab_dir.is_dir() else None
+    app.state.serves_lab = engine_lab is not None
     # Read from the environment unless a test passes settings; an engine never bills (D117).
     app.state.billing = load_billing(server_mode=server_mode) if billing is None else billing
     app.state.stripe = (StripeClient(app.state.billing.secret_key, transport=stripe_transport)
@@ -127,13 +130,16 @@ def create_app(
         app.include_router(engine_page.router)
     else:
         app.include_router(tokens.router)
+        app.include_router(pairings.router)
         app.include_router(imports.router)
         app.include_router(verifications.router)
         app.include_router(billing_api.router)
         app.include_router(cloud.router)
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/artifacts", ArtifactFiles(directory=ARTIFACT_DIR), name="artifacts")
-    if web_dir is not None:
+    if engine_lab is not None:
+        mount_web(app, engine_lab)
+    elif web_dir is not None:
         mount_web(app, web_dir)
     # Added last, so it runs first: nothing else answers a request that skipped Cloudflare (D119).
     if origin_secret and server_mode != "engine":

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { API_BASE, ENGINE_BASE, apiUrl } from "./api";
 import { markEngineSeen, type SeenStorage } from "./engineInstall";
 import { explainFailure, isSafariUserAgent, readEngineAnswer, type AccessPermission, type EngineReason } from "./engineReach";
-import { isLoopbackBase, pickWorkspace, siteSimulates, type HealthLike, type Workspace } from "./workspacePick";
+import { engineAllowed, isLoopbackBase, pickWorkspace, siteSimulates, type HealthLike, type Workspace } from "./workspacePick";
 
 /** The backend a part of the page talks to: the site unless an <BackendProvider> says otherwise (D105). */
 const BackendContext = createContext<string>(API_BASE);
@@ -96,6 +96,8 @@ export interface WorkspaceState {
   workspace: Workspace | null;
   /** Why no engine can be used, when the workspace is none because of the engine; null otherwise. */
   reason: EngineReason | null;
+  /** Nothing can run here because this is the public website: the Lab is in the Nimbotics app (D125). */
+  appOnly: boolean;
   recheck: () => void;
 }
 
@@ -105,7 +107,7 @@ export interface WorkspaceState {
  * ask permission before a website reaches localhost, so nobody who is only browsing should ever see that question.
  */
 export function useWorkspace(enabled = true): WorkspaceState {
-  const [found, setFound] = useState<{ workspace: Workspace; reason: EngineReason | null } | null>(null);
+  const [found, setFound] = useState<{ workspace: Workspace; reason: EngineReason | null; appOnly: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const recheck = useCallback(() => setTick((t) => t + 1), []);
   const workspace = found?.workspace ?? null;
@@ -115,22 +117,26 @@ export function useWorkspace(enabled = true): WorkspaceState {
     let cancelled = false;
     void (async () => {
       const site = await health(API_BASE);
-      const engine = siteSimulates(site) ? { health: null, reason: null } : await probeEngine(ENGINE_BASE);
+      // The public website never contacts an engine (D125): only the app's pages and local development do.
+      const mayUseEngine = engineAllowed(window.location.origin);
+      const engine = siteSimulates(site) || !mayUseEngine ? { health: null, reason: null } : await probeEngine(ENGINE_BASE);
       const picked = pickWorkspace(site, engine.health, API_BASE, ENGINE_BASE);
       if (picked.kind === "engine") markEngineSeen(browserStorage());
-      if (!cancelled) setFound({ workspace: picked, reason: picked.kind === "none" ? engine.reason : null });
+      const appOnly = picked.kind === "none" && !mayUseEngine;
+      if (!cancelled) setFound({ workspace: picked, reason: picked.kind === "none" ? engine.reason : null, appOnly });
     })();
     return () => { cancelled = true; };
   }, [tick, enabled]);
 
+  const appOnly = found?.appOnly ?? false;
   // Keep looking while nothing can run, so starting the engine is enough: no reload needed.
   useEffect(() => {
-    if (!enabled || workspace?.kind !== "none") return;
+    if (!enabled || workspace?.kind !== "none" || appOnly) return;
     const id = setTimeout(recheck, RECHECK_MS);
     return () => clearTimeout(id);
-  }, [enabled, workspace, recheck]);
+  }, [enabled, workspace, appOnly, recheck]);
 
-  return { workspace, reason: found?.reason ?? null, recheck };
+  return { workspace, reason: found?.reason ?? null, appOnly, recheck };
 }
 
 /** This browser's localStorage, or null where reading it throws (blocked site data, some private windows). */

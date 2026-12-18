@@ -23,6 +23,15 @@ export function isLoopbackBase(base: string): boolean {
   }
 }
 
+/**
+ * Whether a page at `pageOrigin` may use the engine on this computer. The Lab lives in the Nimbotics app, whose
+ * pages the engine serves from a loopback address (DECISIONS.md D125); a developer's local pages are loopback too.
+ * The public website is not, so it never looks for an engine and never makes a browser ask about this computer.
+ */
+export function engineAllowed(pageOrigin: string): boolean {
+  return isLoopbackBase(pageOrigin);
+}
+
 /** A link stored on a run: an address on `base`, or a full address already (a run copied from the Library, D107). */
 export function resolveUrl(path: string, base: string): string {
   if (/^https?:\/\//.test(path)) return path;

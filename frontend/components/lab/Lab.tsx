@@ -4,18 +4,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { checkLearning, startDiscover, startImprove, startTransfer } from "@/lib/api";
 import { useBase, useOnEngine } from "@/lib/backend";
+import { robotMenuDetail } from "@/lib/sensorWiring";
 import { randomLayout, type TaskTypeInfo } from "@/lib/tasks";
 import type { LearningCheck, RobotSummary, SkillMetrics } from "@/lib/types";
 import { useApi, type ApiState } from "@/lib/useApi";
 import { useRunStream } from "@/lib/useRunStream";
 import { SignInGate } from "../auth/SignInGate";
+import { AddRobot } from "../robots/AddRobot";
 import { ErrorNote, Loading } from "../ui";
 import { Decision, type DecisionActions } from "./Decision";
-import { EngineBadge } from "./EngineNeeded";
 import { LibraryBar, LibraryLinkProvider, useLibraryLink } from "./LibraryLink";
 import { useLabQuery } from "./labQuery";
 import { RobotMenu } from "./RobotMenu";
 import { RunPanel, type Activity } from "./RunPanel";
+import { SensorBar } from "./SensorBar";
 import { TaskPicker } from "./TaskPicker";
 import { WorkspaceGate } from "./WorkspaceGate";
 
@@ -50,7 +52,7 @@ function LabLists({ robots, tasks }: { robots: ApiState<RobotSummary[]>; tasks: 
   if (robots.error) return <ErrorNote message={robots.error} />;
   if (!robots.data) return <Loading label="Loading the robots…" />;
   if (robots.data.length === 0) return <ErrorNote message="The fleet is empty; add a robot in the Library first." />;
-  return <Workbench robots={robots.data} tasks={tasks.data} tasksError={tasks.error} reloadTasks={tasks.reload} />;
+  return <Workbench robots={robots.data} reloadRobots={robots.reload} tasks={tasks.data} tasksError={tasks.error} reloadTasks={tasks.reload} />;
 }
 
 /** The librarian's answer for one robot and task type; reloaded after any run that may have saved a skill. */
@@ -72,12 +74,12 @@ function useCheck(robot: string, family: string | null, from: string | null) {
   return { check: family ? current : null, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
-function Workbench({ robots, tasks, tasksError, reloadTasks }: {
-  robots: RobotSummary[]; tasks: TaskTypeInfo[] | null; tasksError: string | null; reloadTasks: () => void;
+function Workbench({ robots, reloadRobots, tasks, tasksError, reloadTasks }: {
+  robots: RobotSummary[]; reloadRobots: () => void; tasks: TaskTypeInfo[] | null; tasksError: string | null; reloadTasks: () => void;
 }) {
   const { query, update } = useLabQuery();
   const base = useBase();
-  const onEngine = useOnEngine();
+  const [adding, setAdding] = useState(false);
   const ids = robots.map((r) => r.robot_id);
   const robotId = query.robot && ids.includes(query.robot) ? query.robot : ids.includes(DEFAULT_ROBOT) ? DEFAULT_ROBOT : ids[0];
   const robot = robots.find((r) => r.robot_id === robotId)!;
@@ -123,23 +125,37 @@ function Workbench({ robots, tasks, tasksError, reloadTasks }: {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-3 text-[28px] font-normal tracking-[-0.02em]">Lab {onEngine && <EngineBadge />}</h1>
+          <h1 className="flex flex-wrap items-center gap-3 text-[28px] font-normal tracking-[-0.02em]">Lab</h1>
           <p className="mt-1 max-w-2xl text-sm text-ink-3">
             Pick a robot and describe a task. The library is checked first, so a robot never relearns what it already knows.
           </p>
         </div>
-        <Link href="/library" className="button-secondary">Open the Library</Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" aria-expanded={adding} disabled={stream.busy} onClick={() => setAdding((a) => !a)}
+            className="button-secondary disabled:opacity-50">
+            {adding ? "Close" : "+ Add arm"}
+          </button>
+          <Link href="/library" className="button-secondary">Open the Library</Link>
+        </div>
       </div>
       <LibraryBar />
+      {adding && (
+        <section aria-label="Add or upload an arm">
+          <AddRobot inLab
+            onCatalogAdded={(id) => { reloadRobots(); setAdding(false); choose({ robot: id, from: null }); }}
+            onUploaded={(id) => { reloadRobots(); if (id) choose({ robot: id, from: null }); }} />
+        </section>
+      )}
       {tasksError && <ErrorNote message={tasksError} />}
       {tasks && (
         <TaskPicker robotId={robotId} robotName={robot.short_name} disabled={stream.busy}
           robotMenu={<RobotMenu label="Robot" value={robotId} disabled={stream.busy} onPick={(id) => choose({ robot: id, from: null })}
-            options={robots.map((r) => ({ id: r.robot_id, robot: r, label: r.short_name, detail: `${r.dof} joints` }))}
-            footer={<Link href="/library?view=robots" className="text-accent hover:underline">+ Add a robot</Link>} />}
+            options={robots.map((r) => ({ id: r.robot_id, robot: r, label: r.short_name, detail: robotMenuDetail(r.dof, r.instruments) }))}
+            footer={<button type="button" onClick={() => setAdding(true)} className="text-accent hover:underline">+ Add or upload an arm</button>} />}
           onPick={(f) => choose({ task: f, from: null })}
           onDesigned={(f) => { reloadTasks(); choose({ task: f, from: null }); }} />
       )}
+      <SensorBar robot={robot} />
       {[checkError, stream.error].filter(Boolean).map((e) => <ErrorNote key={e} message={e!} />)}
       {!family && (
         <p className="rounded-[var(--radius)] border border-dashed border-line-strong p-8 text-center text-sm text-ink-3">

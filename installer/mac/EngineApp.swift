@@ -1,28 +1,164 @@
-// Nimbotics Engine.app: a menu-bar app that runs the bundled engine (DECISIONS.md D122).
+// Nimbotics Engine.app: the Lab and the engine in one app (DECISIONS.md D122, D125).
 //
 // It starts `python -I -m app.engine_cli` from the app's own Resources, shows what the engine is doing in the menu
-// bar, opens the Lab once the engine is ready, and stops the engine when the app quits. No Terminal window, no
-// installer: everything the engine needs is inside the app, and its runs stay in ~/.nimbotics as with the CLI.
+// bar, and shows the Lab in its own window once the engine is ready. The Lab's pages are inside the app and are
+// served by the app's engine, so no website is involved in showing them. Quitting the app stops the engine. No
+// Terminal window, no installer: runs stay in ~/.nimbotics as with the CLI.
 //
 // The words it waits for are printed by backend/app/engine_cli.py (ready_message and the "already running" line);
 // installer/tests/test_mac_app.py fails if they drift apart.
 
 import AppKit
+import WebKit
 
 enum Engine {
     static let readyPrefix = "Nimbotics engine ready at"
     static let alreadyRunningPrefix = "A Nimbotics engine is already running at"
-    static let labURL = URL(string: "https://nimbotics.net/lab")!
+    static let labURL = URL(string: "http://127.0.0.1:17860/lab")!
+    static let healthURL = URL(string: "http://127.0.0.1:17860/api/health")!
+    // The Lab's pages inside Resources (build_app.sh build_lab); the engine serves them (config.LAB_DIR).
+    static let labFolder = "lab"
+    static let localHosts = ["127.0.0.1", "localhost"]
     static let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".nimbotics")
     static let logFile = home.appendingPathComponent("logs/engine.log")
     static let stopGraceSeconds = 6.0
     // After the engine exits, how long to wait for the rest of its output before acting on what it said.
     static let outputGraceSeconds = 1.0
     static let tailLines = 8
-    // Safari blocks an https page from reaching http://127.0.0.1, so the Lab opens in one of these when it is there.
-    static let labBrowsers = ["com.google.Chrome", "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.Browser",
-                              "company.thebrowser.Browser", "org.chromium.Chromium"]
-    static let safari = "com.apple.Safari"
+}
+
+/// The Lab's window: a web view on the pages the app's own engine serves. Anything outside the engine (the Library
+/// website, sign-in, Stripe) opens in the person's browser instead, so this window only ever shows the app's pages.
+@MainActor
+final class LabWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    static let size = NSSize(width: 1280, height: 860)
+    static let minSize = NSSize(width: 760, height: 520)
+
+    private let window: NSWindow
+    private let web: WKWebView
+    private var saved: [ObjectIdentifier: URL] = [:]
+
+    override init() {
+        web = WKWebView(frame: NSRect(origin: .zero, size: Self.size), configuration: WKWebViewConfiguration())
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        super.init()
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        window.title = "Nimbotics Lab"
+        window.contentView = web
+        window.contentMinSize = Self.minSize
+        window.isReleasedWhenClosed = false // closing hides it; "Open the Lab" shows it again as it was
+        window.setFrameAutosaveName("NimboticsLab")
+        if window.frame.origin == .zero { window.center() }
+    }
+
+    func show() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func load() { web.load(URLRequest(url: Engine.labURL)) }
+
+    static func isEngine(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "http", let host = url.host else { return url?.scheme == "about" }
+        return Engine.localHosts.contains(host) && url.port == Engine.labURL.port
+    }
+
+    // MARK: where a link goes
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if action.shouldPerformDownload { return .download }
+        if Self.isEngine(action.request.url) { return .allow }
+        if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") {
+            NSWorkspace.shared.open(url)
+        }
+        return .cancel
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        response.canShowMIMEType ? .allow : .download
+    }
+
+    /// A link that asks for a new window: the app's own pages stay in this one, anything else goes to the browser.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let url = action.request.url else { return nil }
+        if Self.isEngine(url) { webView.load(action.request) } else { NSWorkspace.shared.open(url) }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        let alert = NSAlert()
+        alert.messageText = "The Lab could not open"
+        alert.informativeText = "\(error.localizedDescription)\n\nUse Restart the Engine in the menu bar, then Open the Lab."
+        alert.beginSheetModal(for: window)
+    }
+
+    // MARK: files (a robot to upload, a recording to save)
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async {
+        let alert = NSAlert()
+        alert.messageText = message
+        await alert.beginSheetModal(for: window)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    /// Into Downloads, never over a file that is already there.
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String) async -> URL? {
+        let files = FileManager.default
+        guard let folder = files.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return nil }
+        let name = URL(fileURLWithPath: suggestedFilename).lastPathComponent // a name only, never a path
+        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var target = folder.appendingPathComponent(name)
+        var count = 2
+        while files.fileExists(atPath: target.path) {
+            target = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(count)" : "\(base) \(count).\(ext)")
+            count += 1
+        }
+        saved[ObjectIdentifier(download)] = target
+        return target
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let file = saved.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        saved.removeValue(forKey: ObjectIdentifier(download))
+        let alert = NSAlert()
+        alert.messageText = "The file could not be saved"
+        alert.informativeText = error.localizedDescription
+        alert.beginSheetModal(for: window)
+    }
 }
 
 /// Splits raw output into lines on byte 0x0A, so a UTF-8 character cut between two reads is never lost.
@@ -82,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var showingAlert = false
     private var signalSources: [DispatchSourceSignal] = []
     private var labOpened = false
+    private var lab: LabWindow?
     private var quitting = false
     private var restarting = false
     private var state: EngineState = .starting("Starting…") { didSet { render() } }
@@ -89,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.menu = buildMenu()
+        NSApp.mainMenu = buildMainMenu()
         render()
         quitOnSignals()
         startEngine()
@@ -137,6 +275,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return menu
     }
 
+    /// The menu at the top of the screen while the Lab's window is in front: copy and paste, close, quit.
+    private func buildMainMenu() -> NSMenu {
+        let main = NSMenu()
+        let appMenu = NSMenu()
+        appMenu.addItem(item("Open the Lab", #selector(openLabAction), "l"))
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "Hide Nimbotics Engine", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(item("Quit Nimbotics Engine", #selector(quit), "q"))
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        edit.addItem(NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z"))
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        for menu in [appMenu, edit, windowMenu] {
+            let holder = NSMenuItem()
+            holder.submenu = menu
+            main.addItem(holder)
+        }
+        return main
+    }
+
     private func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
         let made = NSMenuItem(title: title, action: action, keyEquivalent: key)
         made.target = self
@@ -158,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Nimbotics Engine: \(text)")
         button.image?.isTemplate = true
         button.toolTip = "Nimbotics Engine: \(text)"
-        restartItem.isEnabled = state != .usingOther
+        restartItem.isEnabled = true
     }
 
     // MARK: engine process
@@ -175,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         child.arguments = ["-I", "-B", "-u", "-m", "app.engine_cli"]
         var env = ProcessInfo.processInfo.environment
         env["NIMBOTICS_LAUNCHER"] = "mac-app"
+        env["NIMBOTICS_LAB_DIR"] = resources.appendingPathComponent(Engine.labFolder).path
         child.environment = env
         child.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         let output = Pipe()
@@ -230,10 +396,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tail = Array((tail + [line]).suffix(Engine.tailLines))
         if line.hasPrefix(Engine.readyPrefix) {
             state = .ready
-            openLabOnce()
+            engineIsUp()
         } else if line.hasPrefix(Engine.alreadyRunningPrefix) {
             state = .usingOther
-            openLabOnce()
+            checkOtherEngineHasTheLab()
         } else if case .starting = state, line.hasPrefix("Downloading the ") {
             state = .starting("Downloading robot models (first start only)…")
         } else if case .starting = state, line.hasPrefix("OpenGL:") {
@@ -327,32 +493,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openLabAction() { openLab() }
 
-    private func openLabOnce() {
-        guard !labOpened else { return }
-        labOpened = true
-        openLab()
+    /// The engine answers: open the Lab the first time, and load it afresh after a restart.
+    private func engineIsUp() {
+        guard labOpened else {
+            labOpened = true
+            return openLab()
+        }
+        lab?.load()
     }
 
-    /// The Lab in the default browser, unless that is Safari, which cannot reach the engine from an https page.
+    /// The Lab in the app's own window. Before the engine answers there is nothing to show yet.
     private func openLab() {
-        let workspace = NSWorkspace.shared
-        let defaultBrowser = workspace.urlForApplication(toOpen: Engine.labURL)
-            .flatMap { Bundle(url: $0)?.bundleIdentifier }
-        guard defaultBrowser == Engine.safari else {
-            workspace.open(Engine.labURL)
-            return
+        // labOpened: an engine started elsewhere counts only once it has said it holds the Lab's pages.
+        guard state == .ready || (state == .usingOther && labOpened) else { return }
+        if let lab { return lab.show() }
+        let made = LabWindow()
+        lab = made
+        made.load()
+        made.show()
+    }
+
+    /// An engine started some other way (a terminal) may not hold the Lab's pages; say so instead of a blank window.
+    private func checkOtherEngineHasTheLab() {
+        let task = URLSession.shared.dataTask(with: Engine.healthURL) { data, _, _ in
+            let health = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            let hasLab = (health?["engine"] as? [String: Any])?["lab"] as? Bool ?? false
+            DispatchQueue.main.async { [weak self] in self?.otherEngineChecked(hasLab: hasLab) }
         }
-        for id in Engine.labBrowsers {
-            if let app = workspace.urlForApplication(withBundleIdentifier: id) {
-                workspace.open([Engine.labURL], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
-                return
-            }
-        }
-        workspace.open(Engine.labURL)
+        task.resume()
+    }
+
+    private func otherEngineChecked(hasLab: Bool) {
+        guard state == .usingOther else { return }
+        if hasLab { return engineIsUp() }
         let alert = NSAlert()
-        alert.messageText = "Use Chrome or Firefox for the Lab"
-        alert.informativeText = "Safari does not let the website reach the engine on your Mac. The engine is running; " +
-            "open \(Engine.labURL.absoluteString) in Chrome, Firefox or Edge."
+        alert.messageText = "Another Nimbotics engine is already running"
+        alert.informativeText = "It was started outside this app and does not hold the Lab. Stop it (Ctrl+C in its " +
+            "Terminal window), then choose Restart the Engine from the menu bar."
         present(alert)
     }
 
@@ -382,5 +559,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular) // a Dock icon and a real window: the Lab is the app (D125)
 app.run()
