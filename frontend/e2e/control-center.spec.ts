@@ -67,6 +67,8 @@ test("evaluation page runs a benchmark and shows generated findings and raw rows
   await page.getByRole("button", { name: "Run benchmark" }).click();
   await expect(page.getByText("Findings (generated from this run)")).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText(/Success on the \d+ comparable held-out scenes/)).toBeVisible();
+  await expect(page.getByText(/95% CI \d+–\d+%/).first()).toBeVisible();
+  await expect(page.getByText(/Search effort, all families: .*sign test p/)).toBeVisible();
   await expect(page.getByText(/Raw rows \(\d+\)/)).toBeVisible();
 });
 

@@ -4,12 +4,25 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { fmtDateTime, fmtM } from "@/lib/format";
 import { useRunStream } from "@/lib/useRunStream";
-import type { BenchmarkResults, RunRecord, Variant } from "@/lib/types";
+import type { BenchmarkResults, Paired, RunRecord, Variant } from "@/lib/types";
 import { EventLog } from "../RunEvidence";
 import { Badge, ErrorNote, Loading, Panel, StatusBadge } from "../ui";
 import { EvalStrip } from "./EvalStrip";
 
 const VARIANTS: Variant[] = ["baseline_no_sharing", "retarget_only", "agentnet_offline"];
+
+const fmtP = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${p.toFixed(3)}`);
+
+/** Exact sign test on search effort, pooled and per family; empty for runs recorded without it. */
+function effortEvidence(p: Paired): string[] {
+  return Object.entries({ ...p.by_family, "all families": p }).flatMap(([name, x]) => {
+    if (x.effort_p == null) return [];
+    const verdict = x.effort_p >= 0.05 ? "not distinguishable from chance"
+      : x.fewer_kinematic_evals > x.more_kinematic_evals ? "sharing reduced effort" : "sharing increased effort";
+    return [`Search effort, ${name}: fewer on ${x.fewer_kinematic_evals}, more on ${x.more_kinematic_evals} ` +
+      `(sign test ${fmtP(x.effort_p)}, uncorrected) — ${verdict}.`];
+  });
+}
 
 /** Sentences generated from the stored numbers only. */
 function findings(res: BenchmarkResults): string[] {
@@ -23,6 +36,7 @@ function findings(res: BenchmarkResults): string[] {
     out.push(`Per scene vs no sharing, AgentNet needed fewer kinematic evaluations on ${p.fewer_kinematic_evals}, ` +
       `the same on ${p.same_kinematic_evals}, and more on ${p.more_kinematic_evals} of ${p.both_succeeded} scenes both solved; ` +
       `it solved ${p.only_variant} scene(s) the baseline missed and missed ${p.only_baseline} the baseline solved.`);
+    out.push(...effortEvidence(p));
   }
   const families = Object.keys(all.agentnet_offline).filter((k) => k !== "all" && k !== "common");
   for (const f of families) {
@@ -30,11 +44,12 @@ function findings(res: BenchmarkResults): string[] {
     const b = all.baseline_no_sharing[f].median_kinematic_evaluations;
     if (a != null && b != null) {
       out.push(`${f}: median kinematic evaluations ${a} (AgentNet) vs ${b} (no sharing)` +
-        (a > b ? " — sharing hurt here." : a < b ? " — sharing helped here." : " — no difference."));
+        (a > b ? " — higher with sharing." : a < b ? " — lower with sharing." : " — no difference."));
     }
   }
   const r = res.paired?.retarget_only;
-  if (r) out.push(`Simple retargeting failed on ${r.only_baseline} scene(s) that a from-scratch search solved.`);
+  if (r) out.push(`Simple retargeting failed on ${r.only_baseline} scene(s) that a from-scratch search solved` +
+    (r.success_p != null ? ` (exact McNemar ${fmtP(r.success_p)}, uncorrected).` : "."));
   return out;
 }
 
@@ -110,7 +125,8 @@ export function Evaluation() {
                     return (
                       <tr key={v} className="border-t border-line">
                         <td className="py-2"><div className="font-mono">{v}</div><div className="text-[11px] text-ink-3">{res.protocol.variants[v]}</div></td>
-                        <td>{s.successes}/{s.applicable} {s.success_rate != null && <span className="text-ink-3">({Math.round(s.success_rate * 100)}%)</span>}</td>
+                        <td className="pr-3 whitespace-nowrap">{s.successes}/{s.applicable} {s.success_rate != null && <span className="text-ink-3">({Math.round(s.success_rate * 100)}%)</span>}
+                          {s.success_ci95 && <div className="text-[11px] text-ink-3">95% CI {Math.round(s.success_ci95[0] * 100)}–{Math.round(s.success_ci95[1] * 100)}%</div>}</td>
                         <td>{s.median_kinematic_evaluations ?? "—"}</td>
                         <td>{s.median_rollouts_to_first_success ?? "—"}</td>
                         <td>{fmtM(s.median_endpoint_error_m, 2)}</td>
@@ -122,6 +138,10 @@ export function Evaluation() {
                 </tbody>
               </table>
             </div>
+            {res.statistics && <p className="mt-3 text-[11px] text-ink-3">
+              Intervals: {res.statistics.success_interval}. Success test: {res.statistics.success_test}. Effort
+              test: {res.statistics.effort_test}. Note: {res.statistics.caveat}.
+            </p>}
             <div className="mt-5"><EvalStrip rows={subset === "common" ? rows.filter((r) => common.has(r.scene_id)) : rows} variants={VARIANTS} /></div>
           </Panel>
           <div className="grid gap-4 lg:grid-cols-2">

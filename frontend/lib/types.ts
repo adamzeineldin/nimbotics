@@ -243,6 +243,7 @@ export interface EvalRow {
 }
 export interface EvalSummary {
   scenes: number; applicable: number; successes: number; success_rate: number | null;
+  success_ci95?: [number, number] | null; // absent in runs recorded before intervals were added
   median_kinematic_evaluations: number | null; median_rollouts_to_first_success: number | null;
   median_endpoint_error_m: number | null; median_wall_time_s: number | null; total_sim_steps: number;
   collisions_in_rollouts: number; api_calls: number;
@@ -250,6 +251,8 @@ export interface EvalSummary {
 export interface Paired {
   scenes: number; both_succeeded: number; only_variant: number; only_baseline: number; neither: number;
   fewer_kinematic_evals: number; same_kinematic_evals: number; more_kinematic_evals: number;
+  // null = every pair tied (untestable); absent in runs recorded before the tests were added
+  success_p?: number | null; effort_p?: number | null; by_family?: Record<string, Paired>;
 }
 export interface BenchmarkResults {
   protocol: Record<string, unknown> & { families: string[]; dev_seeds: number[]; eval_seeds: number[]; variants: Record<Variant, string> };
@@ -257,4 +260,5 @@ export interface BenchmarkResults {
   rows: EvalRow[];
   summary: Record<Variant, Record<string, EvalSummary>>;
   paired?: Partial<Record<Variant, Paired>>;
+  statistics?: { success_interval: string; success_test: string; effort_test: string; caveat: string };
 }

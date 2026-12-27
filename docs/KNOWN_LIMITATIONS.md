@@ -17,5 +17,6 @@
 - "Offline would select" may be a kinematic estimate when the offline choice was not simulated (labelled).
 - On wall_reach_v1 the offline prior already succeeds on the first future, so there is little room for a model to help.
 - Evaluation: shared experience did not raise success over a from-scratch search; it reduced search effort on
-  11/17 scenes and increased it on 6 (negative transfer on wall_roof_v1). n=20 held-out scenes, no CIs.
+  11/17 scenes and increased it on 6 (negative transfer, mostly on wall_roof_v1). Pooled, that
+  difference is not distinguishable from chance (sign test p = 0.33, n=20 held-out scenes).
 - Side routes are often infeasible because IK is position-only with a posture bias toward the start pose.

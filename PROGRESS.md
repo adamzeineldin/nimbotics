@@ -137,3 +137,12 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ not started
 - ⬜ Read Official Rules in the portal; choose track/theme; add a LICENSE.
 - ⬜ Optional: Meta Muse Spark run (needs `MODEL_API_KEY` and your go-ahead to spend).
 - ⬜ Record the 2–3 min video and submit.
+
+## Evaluation statistics ✅ (2026-12-27)
+- ✅ `services/eval_stats.py`: 95% Wilson intervals, exact McNemar (success) and sign test (kinematic evaluations),
+  stored in the benchmark run pooled and per family; shown in the generated report and on the Evaluation page.
+  Runs recorded earlier still display, without the new fields.
+- ✅ Benchmark re-run (`run_20261227_040334_eeccb0`): all counts identical to the October run.
+- ✅ 111 backend tests (7 new), `make smoke` and 7 Playwright tests pass.
+- Result: AgentNet's effort gain holds on wall_reach_v1 (9 vs 1, p = 0.021, uncorrected), not on wall_roof_v1
+  (2 vs 5, p = 0.45) or pooled (11 vs 6, p = 0.33). Retargeting loses 7 scenes to the baseline (p = 0.016).

@@ -34,6 +34,10 @@ def _fmt(v, kind: str = "") -> str:
         return f"{v * 1000:.2f}"
     if kind == "s":
         return f"{v:.3f}"
+    if kind == "p":
+        return "<0.001" if v < 0.001 else f"{v:.3f}"
+    if kind == "ci":
+        return f"{v[0]:.0%}–{v[1]:.0%}"
     return f"{v:g}" if isinstance(v, float) else str(v)
 
 
@@ -72,24 +76,31 @@ def render_report(run: RunRecord) -> str:
     subsets = list(res["summary"][VARIANTS[0]].keys())
     for subset in subsets:
         lines += [f"### {subset}", "",
-                  "| Variant | Success | Med. kinematic evals | Med. rollouts to 1st success | Med. error (mm) | "
+                  "| Variant | Success | 95% CI | Med. kinematic evals | Med. rollouts to 1st success | Med. error (mm) | "
                   "Med. wall time (s) | Sim steps | Collisions in rollouts | API calls |",
-                  "|---|---|---|---|---|---|---|---|---|"]
+                  "|---|---|---|---|---|---|---|---|---|---|"]
         for v in VARIANTS:
             s = res["summary"][v][subset]
             lines.append(
                 f"| {v} | {s['successes']}/{s['applicable']} ({_fmt(s['success_rate'], 'rate')}) | "
+                f"{_fmt(s['success_ci95'], 'ci')} | "
                 f"{_fmt(s['median_kinematic_evaluations'])} | {_fmt(s['median_rollouts_to_first_success'])} | "
                 f"{_fmt(s['median_endpoint_error_m'], 'mm')} | {_fmt(s['median_wall_time_s'], 's')} | "
                 f"{s['total_sim_steps']} | {s['collisions_in_rollouts']} | {s['api_calls']} |")
         lines.append("")
     lines += ["## Paired per-scene comparison vs baseline_no_sharing", "",
               "Scenes where both were applicable. Kinematic-evaluation comparison only over scenes both solved.", "",
-              "| Variant | Scenes | Both ✓ | Only variant ✓ | Only baseline ✓ | Neither | Fewer evals | Same | More evals |",
-              "|---|---|---|---|---|---|---|---|---|"]
-    for v, pr in res.get("paired", {}).items():
-        lines.append(f"| {v} | {pr['scenes']} | {pr['both_succeeded']} | {pr['only_variant']} | {pr['only_baseline']} | "
-                     f"{pr['neither']} | {pr['fewer_kinematic_evals']} | {pr['same_kinematic_evals']} | {pr['more_kinematic_evals']} |")
+              f"- Success intervals: {res['statistics']['success_interval']}",
+              f"- p (success): {res['statistics']['success_test']}",
+              f"- p (evals): {res['statistics']['effort_test']}",
+              f"- {res['statistics']['caveat']}; — means every pair was tied", "",
+              "| Variant | Family | Scenes | Both ✓ | Only variant ✓ | Only baseline ✓ | Neither | p (success) | Fewer evals | Same | More evals | p (evals) |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for v, family, pr in [(v, f, pr) for v, pooled in res["paired"].items()
+                          for f, pr in [*pooled["by_family"].items(), ("all", pooled)]]:
+        lines.append(f"| {v} | {family} | {pr['scenes']} | {pr['both_succeeded']} | {pr['only_variant']} | {pr['only_baseline']} | "
+                     f"{pr['neither']} | {_fmt(pr['success_p'], 'p')} | {pr['fewer_kinematic_evals']} | {pr['same_kinematic_evals']} | "
+                     f"{pr['more_kinematic_evals']} | {_fmt(pr['effort_p'], 'p')} |")
     lines += ["", "## Raw rows", "",
               "| Scene | Variant | Applicable | Success | Selected | Kin. evals | Rollouts | Error (mm) | Source strategy | Note |",
               "|---|---|---|---|---|---|---|---|---|---|"]

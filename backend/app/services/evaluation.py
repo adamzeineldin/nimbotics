@@ -23,6 +23,7 @@ from app.models.robot import RobotPassport
 from app.models.skill import ExperienceCapsule, TaskSpec
 from app.services.candidate_search import SearchSetup, physics_rollout, prepare, rollout
 from app.services.capsules import build_capsule
+from app.services.eval_stats import exact_paired_p, wilson_interval
 from app.services.robot_catalog import get_robot_decl
 from app.services.route_planner import RouteCandidate, evaluate_candidate, generate_candidates
 from app.services.task_scene import DEFAULT_PLACEMENTS, generate_task
@@ -187,6 +188,7 @@ def summarize(rows: list[Row]) -> dict:
             out[variant][family] = {
                 "scenes": len(sel), "applicable": len(app), "successes": len(ok),
                 "success_rate": len(ok) / len(app) if app else None,
+                "success_ci95": wilson_interval(len(ok), len(app)),
                 "median_kinematic_evaluations": med([r.kinematic_evaluations for r in app]),
                 "median_rollouts_to_first_success": med([r.rollouts_to_first_success for r in ok]),
                 "median_endpoint_error_m": med([r.endpoint_error_m for r in ok]),
@@ -223,4 +225,17 @@ def paired_vs_baseline(rows: list[Row], variant: str, baseline: str = "baseline_
             out["fewer_kinematic_evals" if d < 0 else "more_kinematic_evals" if d > 0 else "same_kinematic_evals"] += 1
         out["per_scene"].append({"scene_id": sid, "variant_success": v.success, "baseline_success": b.success,
                                  "kinematic_evals_delta": v.kinematic_evaluations - b.kinematic_evaluations})
+    out["success_p"] = exact_paired_p(out["only_variant"], out["only_baseline"])
+    out["effort_p"] = exact_paired_p(out["fewer_kinematic_evals"], out["more_kinematic_evals"])
+    return out
+
+
+def paired_with_families(rows: list[Row], variant: str) -> dict:
+    """Pooled comparison plus one per family: pooling can hide effects of opposite sign."""
+    out = paired_vs_baseline(rows, variant)
+    out["by_family"] = {}
+    for family in sorted({r.family for r in rows}):
+        pr = paired_vs_baseline([r for r in rows if r.family == family], variant)
+        del pr["per_scene"]  # already listed in the pooled comparison
+        out["by_family"][family] = pr
     return out

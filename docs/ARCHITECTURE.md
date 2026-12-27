@@ -69,6 +69,7 @@ benchmark.run_benchmark
   for each held-out scene: prepare(ur5e) once → retrieve nearest same-family capsule
      run_variant(order) for baseline_no_sharing | retarget_only | agentnet_offline
         lazy: kinematic stages → physics rollout if feasible → stop at first verified (≤3 rollouts)
-  summarize (per family / all / common) + paired_vs_baseline → run.results
+  summarize (per family / all / common) + paired_with_families → run.results
+     eval_stats: Wilson intervals, exact McNemar and sign tests (deterministic, no resampling)
 scripts/benchmark.py → docs/EVALUATION_RESULTS.md (generated)     /evaluation page (same run)
 ```

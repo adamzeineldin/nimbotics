@@ -104,6 +104,8 @@ def test_benchmark_api_small_run(client):
     assert {r["variant"] for r in res["rows"]} == {"baseline_no_sharing", "retarget_only", "agentnet_offline"}
     assert all(r["scene_id"] == "wall_reach_v1_s100" for r in res["rows"])
     assert set(res["summary"]) == {"baseline_no_sharing", "retarget_only", "agentnet_offline"}
+    assert res["summary"]["baseline_no_sharing"]["all"]["success_ci95"] and res["statistics"]["confidence"] == 0.95
+    assert set(res["paired"]["agentnet_offline"]["by_family"]) == {"wall_reach_v1"}
     assert res["protocol"]["eval_seeds"] == [100] and len(res["dev_library"]) == 2
     assert client.get("/api/benchmarks").json()[0]["run_id"] == run_id
     assert client.get("/api/skills").json() == [] or all(

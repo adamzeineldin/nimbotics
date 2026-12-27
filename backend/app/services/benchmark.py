@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from app.models.run import RunRecord
+from app.services.eval_stats import METHODS
 from app.services.evaluation import (
     PHYSICS_BUDGET, VARIANT_TEXT, VARIANTS, build_tasks, common_scene_ids, discover_headless,
-    evaluate_scene, paired_vs_baseline, rows_json, summarize,
+    evaluate_scene, paired_with_families, rows_json, summarize,
 )
 from app.services.jobs import RunContext
 from app.services.registry import Registry
@@ -57,4 +58,5 @@ def run_benchmark(ctx: RunContext, registry: Registry, families: list[str], dev_
     ctx.event("verifying", f"{len(rows)} rows; {len(common_scene_ids(rows))} scenes comparable across all variants")
     return ctx.finish(True, "Benchmark complete (all results recorded, including failures)",
                       results={"protocol": proto, "dev_library": dev, "rows": rows_json(rows), "summary": summary,
-                               "paired": {v: paired_vs_baseline(rows, v) for v in VARIANTS[1:]}})
+                               "paired": {v: paired_with_families(rows, v) for v in VARIANTS[1:]},
+                               "statistics": METHODS})

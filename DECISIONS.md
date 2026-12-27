@@ -50,6 +50,7 @@
 | D46 | Recording uses a production build in `.next-demo` (`make demo`) | No Next.js dev indicator on video; doesn't disturb `next dev`. |
 | D47 | Clips encoded with imageio `macro_block_size=4` | 540 px is even but not a multiple of 8; the default resized frames to 544 px (slight stretch). |
 | D48 | Fresh-clone check runs on a copy of `git ls-files -co --exclude-standard` | Tests exactly what a commit would contain (catches missing/ignored files) without committing. |
+| D125 | Evaluation reports Wilson intervals and exact McNemar / sign tests, pooled and per family | Raw counts (11 fewer vs 6 more) read as a win but give p = 0.33. Exact methods need no seed. Ids D49–D124 are used on unmerged branches. |
 
 ## Open questions / blockers
 - Meta Model API: adapter built and mock-tested; no key configured, so no live call has been made. Spending requires your explicit go-ahead.

@@ -9,7 +9,8 @@ previews candidates in MuJoCo, and publishes the adaptation with lineage.
 > only been exercised against mocked responses (no API key configured).
 >
 > **Measured result:** on 20 held-out scenes, shared experience matched a from-scratch search on success
-> (17/20 each) and reduced search effort on 11 scenes but increased it on 6 (negative transfer). Plain
+> (17/20 each) and reduced search effort on 11 scenes but increased it on 6 (negative transfer);
+> pooled, that is not distinguishable from chance (sign test p = 0.33). Plain
 > retargeting solved 10/20. Details: [docs/EVALUATION.md](docs/EVALUATION.md). Everything shown is MuJoCo simulation, not
 > physical-world verification.
 

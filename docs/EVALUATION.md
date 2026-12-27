@@ -31,11 +31,19 @@ smarter than replaying the source strategy needed?
 - **Accounting:** source discovery cost is excluded from target variants; start-pose IK is shared and excluded
   from per-variant wall time.
 
-## Results (benchmark run `run_20261027_004624_6244c9`, MuJoCo 3.17.0)
+- **Statistics** (added after the first run, computed from the same rows): 95% Wilson intervals on success;
+  exact two-sided McNemar test on success; exact two-sided sign test on kinematic evaluations over scenes both
+  variants solved. Each test is reported pooled and per family, with no correction for multiple comparisons.
+
+## Results (benchmark run `run_20261227_040334_eeccb0`, MuJoCo 3.17.0)
+
+This run reproduces every selection, evaluation count and success of the original
+`run_20261027_004624_6244c9`; only wall times differ (different machine).
 
 | | baseline_no_sharing | retarget_only | agentnet_offline |
 |---|---|---|---|
 | Success, 20 held-out scenes | 17/20 | 10/20 | 17/20 |
+| 95% CI on success | 64–95% | 30–70% | 64–95% |
 | Median kinematic evaluations, wall_reach_v1 | 2 | 1 | 1 |
 | Median kinematic evaluations, wall_roof_v1 | 7 | 1 | **10** |
 | Median physics rollouts to first success | 1 | 1 | 1 |
@@ -45,7 +53,19 @@ more on 6, never the same; it solved no scene the baseline missed and missed non
 Retargeting failed on 7 scenes the baseline solved. The 3 scenes nobody solved are roof scenes where the
 UR5e has no feasible candidate in this template set.
 
+AgentNet vs no sharing, search effort (sign test):
+
+| Family | Fewer | More | p |
+|---|---|---|---|
+| wall_reach_v1 | 9 | 1 | 0.021 |
+| wall_roof_v1 | 2 | 5 | 0.453 |
+| pooled | 11 | 6 | 0.332 |
+
 ## Interpretation
+
+0. **The pooled effort gain is not distinguishable from chance** (11 vs 6, p = 0.33). Only the
+   `wall_reach_v1` gain is supported at the 0.05 level, and that p-value is uncorrected. The two families
+   point in opposite directions, so the pooled count should not be quoted alone.
 
 1. **No success benefit.** Sharing experience did not solve anything a from-scratch search over the same
    candidates could not. With kinematic screening before physics, every method succeeds on its first rollout,
@@ -53,10 +73,12 @@ UR5e has no feasible candidate in this template set.
 2. **Sharing reduces search effort when the retrieved strategy suits the target's body.** On `wall_reach_v1`
    the Panda's `over` strategy also works for the UR5e (median 1 evaluation vs 2). On `wall_roof_v1` scene 102
    the retrieved capsule was `near_side@0.12` and AgentNet needed 1 evaluation vs 7.
-3. **Negative transfer is real.** Most roof-family dev capsules are Panda `far_side` skills; the UR5e's forearm
+3. **Negative transfer occurs.** It cost extra evaluations on 5 of the 7 solved roof scenes and 1 reach scene;
+   the sample is too small to say sharing hurts on the roof family in general (p = 0.45). Most roof-family dev capsules are Panda `far_side` skills; the UR5e's forearm
    collides on far-side routes, and the prior also demotes `near_side` (a Panda failure) — the one route the
    UR5e needs. AgentNet then evaluates all 10 candidates (median 10 vs 7).
-4. **Plain retargeting is not enough.** Replaying the source strategy on another body fails half the time.
+4. **Plain retargeting is not enough.** Replaying the source strategy on another body fails half the time
+   (7 scenes lost to the baseline, none gained; McNemar p = 0.016).
    Ordering + verification on the target is what keeps success at the baseline level.
 
 ## Limits of this evaluation
@@ -64,7 +86,8 @@ UR5e has no feasible candidate in this template set.
 - 20 held-out scenes, two hand-designed scene families, one robot pair, one direction (Panda → UR5e).
 - Ten template candidates; search effort is small in absolute terms (milliseconds), so the difference is
   about ordering, not a compute bottleneck.
-- No confidence intervals; with n=10 per family the medians are indicative only.
+- n=10 per family: intervals are wide, only large effects are detectable, and the medians have no interval.
+  Equal success counts (17/20 each) do not establish that the methods are equivalent.
 - The prior uses only the single nearest capsule; aggregating outcomes across the library, or across robots
   with similar bodies, is the obvious next step and is not evaluated here.
 - Meta Muse Spark was not evaluated (no API key).
